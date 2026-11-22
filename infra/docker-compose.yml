@@ -1,0 +1,333 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: care_platform_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-postgres_example_password}
+      AUTH_DB_SCHEMA: ${AUTH_DB_SCHEMA:-auth_db}
+      AUTH_DB_USER: ${AUTH_DB_USER:-auth_role}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_example_password}
+      PROFILE_DB_SCHEMA: ${PROFILE_DB_SCHEMA:-profile_db}
+      PROFILE_DB_USER: ${PROFILE_DB_USER:-profile_role}
+      PROFILE_DB_PASSWORD: ${PROFILE_DB_PASSWORD:-profile_example_password}
+      CATALOG_DB_SCHEMA: ${CATALOG_DB_SCHEMA:-catalog_db}
+      CATALOG_DB_USER: ${CATALOG_DB_USER:-catalog_role}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_example_password}
+      SCHEDULING_DB_SCHEMA: ${SCHEDULING_DB_SCHEMA:-scheduling_db}
+      SCHEDULING_DB_USER: ${SCHEDULING_DB_USER:-scheduling_role}
+      SCHEDULING_DB_PASSWORD: ${SCHEDULING_DB_PASSWORD:-scheduling_example_password}
+      PAYMENT_DB_SCHEMA: ${PAYMENT_DB_SCHEMA:-payment_db}
+      PAYMENT_DB_USER: ${PAYMENT_DB_USER:-payment_role}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_example_password}
+      NOTIFICATION_DB_SCHEMA: ${NOTIFICATION_DB_SCHEMA:-notification_db}
+      NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:-notification_role}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_example_password}
+      BOOKING_DB_SCHEMA: ${BOOKING_DB_SCHEMA:-booking_db}
+      BOOKING_DB_USER: ${BOOKING_DB_USER:-booking_role}
+      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:-booking_example_password}
+      CARE_RECORD_DB_SCHEMA: ${CARE_RECORD_DB_SCHEMA:-care_record_db}
+      CARE_RECORD_DB_USER: ${CARE_RECORD_DB_USER:-care_record_role}
+      CARE_RECORD_DB_PASSWORD: ${CARE_RECORD_DB_PASSWORD:-care_record_example_password}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - care_internal_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: care_platform_redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - care_internal_net
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.5
+    container_name: care_platform_qdrant
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6333:6333"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - care_internal_net
+
+  embedding:
+    build:
+      context: ./embedding
+      dockerfile: Dockerfile
+    container_name: care_platform_embedding
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - embedding_model_cache:/root/.cache/huggingface
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - care_internal_net
+
+  api-gateway:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: apps/api-gateway/Dockerfile
+      target: dev
+    container_name: care_platform_api_gateway
+    environment:
+      API_GATEWAY_PORT: 3000
+      AUTH_SERVICE_URL: http://auth-service:3001
+      PROFILE_SERVICE_URL: http://profile-service:3002
+      CATALOG_SERVICE_URL: http://catalog-service:3003
+      SCHEDULING_SERVICE_URL: http://scheduling-service:3004
+      PAYMENT_SERVICE_URL: http://payment-service:3005
+      NOTIFICATION_SERVICE_URL: http://notification-service:3006
+      BOOKING_PROCESS_SERVICE_URL: http://booking-process-service:3007
+      CARE_RECORD_SERVICE_URL: http://care-record-service:3008
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
+    ports:
+      - "3000:3000"
+    networks:
+      - care_internal_net
+
+  auth-service:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: apps/auth-service/Dockerfile
+      target: dev
+    container_name: care_platform_auth_service
+    environment:
+      AUTH_SERVICE_PORT: 3001
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
+      AUTH_DB_SCHEMA: ${AUTH_DB_SCHEMA:-auth_db}
+      AUTH_DB_USER: ${AUTH_DB_USER:-auth_role}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_example_password}
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - care_internal_net
+
+  profile-service:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: apps/profile-service/Dockerfile
+      target: dev
+    container_name: care_platform_profile_service
+    environment:
+      PROFILE_SERVICE_PORT: 3002
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
+      PROFILE_DB_SCHEMA: ${PROFILE_DB_SCHEMA:-profile_db}
+      PROFILE_DB_USER: ${PROFILE_DB_USER:-profile_role}
+      PROFILE_DB_PASSWORD: ${PROFILE_DB_PASSWORD:-profile_example_password}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - care_internal_net
+
+  catalog-service:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: apps/catalog-service/Dockerfile
+      target: dev
+    container_name: care_platform_catalog_service
+    environment:
+      CATALOG_SERVICE_PORT: 3003
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
+      CATALOG_DB_SCHEMA: ${CATALOG_DB_SCHEMA:-catalog_db}
+      CATALOG_DB_USER: ${CATALOG_DB_USER:-catalog_role}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_example_password}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - care_internal_net
+
+  scheduling-service:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: apps/scheduling-service/Dockerfile
+      target: dev
+    container_name: care_platform_scheduling_service
+    environment:
+      SCHEDULING_SERVICE_PORT: 3004
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
+      SCHEDULING_DB_SCHEMA: ${SCHEDULING_DB_SCHEMA:-scheduling_db}
+      SCHEDULING_DB_USER: ${SCHEDULING_DB_USER:-scheduling_role}
+      SCHEDULING_DB_PASSWORD: ${SCHEDULING_DB_PASSWORD:-scheduling_example_password}
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - care_internal_net
+
+  payment-service:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: apps/payment-service/Dockerfile
+      target: dev
+    container_name: care_platform_payment_service
+    environment:
+      PAYMENT_SERVICE_PORT: 3005
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
+      PAYMENT_DB_SCHEMA: ${PAYMENT_DB_SCHEMA:-payment_db}
+      PAYMENT_DB_USER: ${PAYMENT_DB_USER:-payment_role}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_example_password}
+      BOOKING_PROCESS_SERVICE_URL: http://booking-process-service:3007
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - care_internal_net
+
+  notification-service:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: apps/notification-service/Dockerfile
+      target: dev
+    container_name: care_platform_notification_service
+    environment:
+      NOTIFICATION_SERVICE_PORT: 3006
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
+      NOTIFICATION_DB_SCHEMA: ${NOTIFICATION_DB_SCHEMA:-notification_db}
+      NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:-notification_role}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_example_password}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - care_internal_net
+
+  booking-process-service:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: apps/booking-process-service/Dockerfile
+      target: dev
+    container_name: care_platform_booking_process_service
+    environment:
+      BOOKING_PROCESS_SERVICE_PORT: 3007
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
+      BOOKING_DB_SCHEMA: ${BOOKING_DB_SCHEMA:-booking_db}
+      BOOKING_DB_USER: ${BOOKING_DB_USER:-booking_role}
+      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:-booking_example_password}
+      REDIS_URL: redis://redis:6379
+      QDRANT_URL: http://qdrant:6333
+      EMBEDDING_URL: http://embedding:8080
+      PROFILE_SERVICE_URL: http://profile-service:3002
+      CATALOG_SERVICE_URL: http://catalog-service:3003
+      SCHEDULING_SERVICE_URL: http://scheduling-service:3004
+      PAYMENT_SERVICE_URL: http://payment-service:3005
+      NOTIFICATION_SERVICE_URL: http://notification-service:3006
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+      embedding:
+        condition: service_healthy
+    networks:
+      - care_internal_net
+
+  care-record-service:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: apps/care-record-service/Dockerfile
+      target: dev
+    container_name: care_platform_care_record_service
+    environment:
+      CARE_RECORD_SERVICE_PORT: 3008
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
+      CARE_RECORD_DB_SCHEMA: ${CARE_RECORD_DB_SCHEMA:-care_record_db}
+      CARE_RECORD_DB_USER: ${CARE_RECORD_DB_USER:-care_record_role}
+      CARE_RECORD_DB_PASSWORD: ${CARE_RECORD_DB_PASSWORD:-care_record_example_password}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - care_internal_net
+
+networks:
+  care_internal_net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  qdrant_data:
+  embedding_model_cache:
