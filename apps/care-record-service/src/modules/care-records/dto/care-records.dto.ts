@@ -14,7 +14,10 @@ export class CreateCareRecordDto {
   @IsObject()
   vitalSigns?: Record<string, unknown>;
 
-  @ApiProperty({ example: 'MEDICATION', enum: ['MEDICATION', 'MEAL', 'EXERCISE', 'OBSERVATION', 'INCIDENT'] })
+  @ApiProperty({
+    example: 'MEDICATION',
+    enum: ['MEDICATION', 'MEAL', 'EXERCISE', 'OBSERVATION', 'INCIDENT'],
+  })
   @IsString()
   @IsNotEmpty()
   noteType: string;

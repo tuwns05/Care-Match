@@ -27,7 +27,9 @@ async function bootstrap() {
     description: 'Cổng định tuyến thống nhất (/api/v1) cho hệ thống chăm sóc sức khỏe tại nhà',
   });
 
-  const port = Number(process.env.API_GATEWAY_PORT || process.env.PORT || SERVICE_PORTS['api-gateway']);
+  const port = Number(
+    process.env.API_GATEWAY_PORT || process.env.PORT || SERVICE_PORTS['api-gateway'],
+  );
   await app.listen(port);
 }
 

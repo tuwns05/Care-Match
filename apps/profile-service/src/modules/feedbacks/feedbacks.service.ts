@@ -1,10 +1,6 @@
 import { Injectable, NotImplementedException } from '@nestjs/common';
 import { PaginationQueryDto } from '@app/common';
-import {
-  CreateFeedbackDto,
-  ListFeedbacksQueryDto,
-  ResolveFeedbackDto,
-} from './dto/feedbacks.dto';
+import { CreateFeedbackDto, ListFeedbacksQueryDto, ResolveFeedbackDto } from './dto/feedbacks.dto';
 
 @Injectable()
 export class FeedbacksService {

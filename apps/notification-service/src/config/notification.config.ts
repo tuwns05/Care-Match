@@ -37,8 +37,6 @@ export class NotificationEnvVariables extends BaseEnvironmentVariables {
   NOTIFICATION_DB_PASSWORD: string = 'notification_example_password';
 }
 
-export function validateNotificationEnv(
-  config: Record<string, unknown>,
-): NotificationEnvVariables {
+export function validateNotificationEnv(config: Record<string, unknown>): NotificationEnvVariables {
   return validateEnvironment(config, NotificationEnvVariables);
 }

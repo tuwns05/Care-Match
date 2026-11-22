@@ -15,11 +15,7 @@ export class ProxyService {
     const [rawPath, queryString] = rawUrl.split('?');
 
     if (!rawPath.startsWith(API_PREFIX)) {
-      throw new AppException(
-        HttpStatus.NOT_FOUND,
-        'NOT_FOUND',
-        'Không tìm thấy đường dẫn yêu cầu',
-      );
+      throw new AppException(HttpStatus.NOT_FOUND, 'NOT_FOUND', 'Không tìm thấy đường dẫn yêu cầu');
     }
 
     const strippedPath = rawPath.slice(API_PREFIX.length) || '/';

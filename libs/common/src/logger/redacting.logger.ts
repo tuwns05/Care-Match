@@ -35,7 +35,10 @@ export function redactSensitiveData(input: unknown): unknown {
   if (typeof input === 'string') {
     return input
       .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
-      .replace(/("?(?:password|token|symptom_note|underlying_conditions)"?\s*:\s*)"[^"]*"/gi, '$1"[REDACTED]"');
+      .replace(
+        /("?(?:password|token|symptom_note|underlying_conditions)"?\s*:\s*)"[^"]*"/gi,
+        '$1"[REDACTED]"',
+      );
   }
   if (Array.isArray(input)) {
     return input.map((item) => redactSensitiveData(item));

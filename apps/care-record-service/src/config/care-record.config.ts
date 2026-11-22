@@ -37,8 +37,6 @@ export class CareRecordEnvVariables extends BaseEnvironmentVariables {
   CARE_RECORD_DB_PASSWORD: string = 'care_record_example_password';
 }
 
-export function validateCareRecordEnv(
-  config: Record<string, unknown>,
-): CareRecordEnvVariables {
+export function validateCareRecordEnv(config: Record<string, unknown>): CareRecordEnvVariables {
   return validateEnvironment(config, CareRecordEnvVariables);
 }

@@ -116,9 +116,7 @@ describe('libs/common unit tests', () => {
 
     it('JwtAuthGuard allows @Public() routes without token', () => {
       const reflector = {
-        getAllAndOverride: jest
-          .fn()
-          .mockImplementation((key: string) => key === 'isPublic'),
+        getAllAndOverride: jest.fn().mockImplementation((key: string) => key === 'isPublic'),
       } as unknown as Reflector;
       const guard = new JwtAuthGuard(reflector, jwtService);
       const ctx = createExecutionContext({ headers: {}, path: '/services' });

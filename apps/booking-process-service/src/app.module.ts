@@ -4,12 +4,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import {
-  AllExceptionsFilter,
-  JwtAuthGuard,
-  RequestIdMiddleware,
-  RolesGuard,
-} from '@app/common';
+import { AllExceptionsFilter, JwtAuthGuard, RequestIdMiddleware, RolesGuard } from '@app/common';
 import { SERVICE_NAMES } from '@app/contracts';
 import { buildTypeOrmModuleOptions } from '@app/database';
 import { validateBookingEnv } from './config/booking.config';

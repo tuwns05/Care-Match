@@ -3,12 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import {
-  AllExceptionsFilter,
-  JwtAuthGuard,
-  RequestIdMiddleware,
-  RolesGuard,
-} from '@app/common';
+import { AllExceptionsFilter, JwtAuthGuard, RequestIdMiddleware, RolesGuard } from '@app/common';
 import { SERVICE_NAMES } from '@app/contracts';
 import { buildTypeOrmModuleOptions } from '@app/database';
 import { validateCareRecordEnv } from './config/care-record.config';
@@ -22,9 +17,7 @@ import { CareRecordEntity } from './modules/care-records/entities/care-record.en
       isGlobal: true,
       validate: validateCareRecordEnv,
     }),
-    TypeOrmModule.forRoot(
-      buildTypeOrmModuleOptions(SERVICE_NAMES.CARE_RECORD, [CareRecordEntity]),
-    ),
+    TypeOrmModule.forRoot(buildTypeOrmModuleOptions(SERVICE_NAMES.CARE_RECORD, [CareRecordEntity])),
     JwtModule.register({
       secret: process.env.JWT_ACCESS_SECRET || 'dev_jwt_access_secret_change_in_prod',
     }),

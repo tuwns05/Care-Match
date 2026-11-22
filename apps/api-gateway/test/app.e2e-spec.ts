@@ -85,9 +85,7 @@ describe('API Gateway Smoke & Routing Tests', () => {
     process.env.CATALOG_SERVICE_URL = `http://127.0.0.1:${addr.port}`;
 
     try {
-      const res = await request(app.getHttpServer())
-        .get('/api/v1/services?page=1')
-        .expect(501);
+      const res = await request(app.getHttpServer()).get('/api/v1/services?page=1').expect(501);
       expect(res.body.code).toBe('NOT_IMPLEMENTED');
       expect(res.body.forwardedPath).toBe('/services?page=1');
     } finally {

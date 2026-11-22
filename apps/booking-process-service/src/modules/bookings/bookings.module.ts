@@ -13,10 +13,7 @@ import { BookingsController } from './bookings.controller';
 import { BookingsService } from './bookings.service';
 import { BookingStatusHistoryEntity } from './entities/booking-status-history.entity';
 import { BookingEntity } from './entities/booking.entity';
-import {
-  BOOKING_TIMEOUTS_QUEUE,
-  BookingTimeoutsService,
-} from './timeouts/booking-timeouts.queue';
+import { BOOKING_TIMEOUTS_QUEUE, BookingTimeoutsService } from './timeouts/booking-timeouts.queue';
 
 @Module({
   imports: [

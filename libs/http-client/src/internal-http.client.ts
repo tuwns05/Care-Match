@@ -18,12 +18,7 @@ const TRANSIENT_STATUS_CODES = new Set([
   HttpStatus.GATEWAY_TIMEOUT,
 ]);
 
-const TRANSIENT_ERROR_CODES = new Set([
-  'ECONNRESET',
-  'ETIMEDOUT',
-  'ECONNABORTED',
-  'EPIPE',
-]);
+const TRANSIENT_ERROR_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'EPIPE']);
 
 @Injectable()
 export class InternalHttpClient {

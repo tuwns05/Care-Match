@@ -34,7 +34,10 @@ export class CreateCaregiverProfileDto {
   @IsNotEmpty()
   skillsDescription: string;
 
-  @ApiPropertyOptional({ type: [Object], example: [{ certCode: 'CERT_ELDERLY', expiryDate: '2028-12-31' }] })
+  @ApiPropertyOptional({
+    type: [Object],
+    example: [{ certCode: 'CERT_ELDERLY', expiryDate: '2028-12-31' }],
+  })
   @IsOptional()
   @IsArray()
   certificates?: Record<string, unknown>[];

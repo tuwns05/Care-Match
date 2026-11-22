@@ -2,11 +2,7 @@ import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PaginationQueryDto, Public, Roles } from '@app/common';
 import { Role } from '@app/contracts';
-import {
-  CreateFeedbackDto,
-  ListFeedbacksQueryDto,
-  ResolveFeedbackDto,
-} from './dto/feedbacks.dto';
+import { CreateFeedbackDto, ListFeedbacksQueryDto, ResolveFeedbackDto } from './dto/feedbacks.dto';
 import { FeedbacksService } from './feedbacks.service';
 
 @ApiTags('Feedbacks')

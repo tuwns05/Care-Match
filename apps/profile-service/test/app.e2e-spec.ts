@@ -37,9 +37,7 @@ describe('Profile Service Smoke Tests', () => {
   });
 
   it('GET /internal/caregivers/index-feed requires x-internal-key header', async () => {
-    await request(app.getHttpServer())
-      .get('/internal/caregivers/index-feed')
-      .expect(401);
+    await request(app.getHttpServer()).get('/internal/caregivers/index-feed').expect(401);
 
     await request(app.getHttpServer())
       .get('/internal/caregivers/index-feed')

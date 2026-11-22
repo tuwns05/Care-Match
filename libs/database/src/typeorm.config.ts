@@ -1,5 +1,6 @@
 import * as path from 'path';
-import { DataSource, DataSourceOptions } from 'typeorm';
+import { DataSource } from 'typeorm';
+import { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
 import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { SERVICE_NAMES } from '@app/contracts';
 
@@ -83,7 +84,7 @@ export function buildDataSourceOptions(
   serviceName: string,
   entities: any[] = [],
   migrations: string[] = [],
-): DataSourceOptions {
+): PostgresConnectionOptions {
   const cfg = SERVICE_DB_MAP[serviceName];
   if (!cfg) {
     throw new Error(`No database configuration registered for service: ${serviceName}`);

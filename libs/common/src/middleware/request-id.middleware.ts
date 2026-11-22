@@ -8,9 +8,7 @@ export class RequestIdMiddleware implements NestMiddleware {
   use(req: Request, res: Response, next: NextFunction): void {
     const incomingId = req.headers[REQUEST_ID_HEADER];
     const requestId =
-      typeof incomingId === 'string' && incomingId.trim().length > 0
-        ? incomingId.trim()
-        : uuidv4();
+      typeof incomingId === 'string' && incomingId.trim().length > 0 ? incomingId.trim() : uuidv4();
 
     req.headers[REQUEST_ID_HEADER] = requestId;
     res.setHeader(REQUEST_ID_HEADER, requestId);

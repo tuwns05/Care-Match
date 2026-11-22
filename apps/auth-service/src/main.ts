@@ -23,7 +23,9 @@ async function bootstrap() {
     description: 'Dịch vụ xác thực và quản lý tài khoản người dùng',
   });
 
-  const port = Number(process.env.AUTH_SERVICE_PORT || process.env.PORT || SERVICE_PORTS['auth-service']);
+  const port = Number(
+    process.env.AUTH_SERVICE_PORT || process.env.PORT || SERVICE_PORTS['auth-service'],
+  );
   await app.listen(port);
 }
 

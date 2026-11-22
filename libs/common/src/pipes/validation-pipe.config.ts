@@ -1,10 +1,12 @@
-import { BadRequestException, ValidationError, ValidationPipe, ValidationPipeOptions } from '@nestjs/common';
+import {
+  BadRequestException,
+  ValidationError,
+  ValidationPipe,
+  ValidationPipeOptions,
+} from '@nestjs/common';
 import { FieldErrorDetail } from '@app/contracts';
 
-function flattenValidationErrors(
-  errors: ValidationError[],
-  parentPath = '',
-): FieldErrorDetail[] {
+function flattenValidationErrors(errors: ValidationError[], parentPath = ''): FieldErrorDetail[] {
   const details: FieldErrorDetail[] = [];
 
   for (const err of errors) {

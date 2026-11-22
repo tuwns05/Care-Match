@@ -33,7 +33,8 @@ async function checkQdrantAndEmbedding(): Promise<Record<string, HealthIndicator
     results.embedding = {
       status: 'down',
       optional: true,
-      details: err instanceof Error ? err.message : 'Embedding service unreachable (fallback active)',
+      details:
+        err instanceof Error ? err.message : 'Embedding service unreachable (fallback active)',
     };
   }
 
