@@ -13,10 +13,10 @@
     "start:dev": "nest start --watch",
     "start:all": "node scripts/run-all.js start",
     "lint": "eslint \"{apps,libs}/**/*.ts\"",
-    "test": "jest",
+    "test": "jest --runInBand",
     "test:unit": "jest --testPathPattern=\"libs/.*\\.spec\\.ts$\"",
-    "test:smoke": "jest --testPathPattern=\"apps/.*/test/.*\\.spec\\.ts$\"",
-    "test:infra": "jest --testPathPattern=\"infra/.*\\.spec\\.ts$\"",
+    "test:smoke": "jest --runInBand --testPathPattern=\"apps/.*/test/.*\\.(spec|e2e-spec)\\.ts$\"",
+    "test:infra": "jest --runInBand --testPathPattern=\"infra/.*\\.spec\\.ts$\"",
     "migration:run": "node scripts/db-runner.js migrate",
     "migration:run:all": "node scripts/db-runner.js migrate all",
     "seed:run": "node scripts/db-runner.js seed",
@@ -76,7 +76,7 @@
   "jest": {
     "moduleFileExtensions": ["js", "json", "ts"],
     "rootDir": ".",
-    "testRegex": ".*\\.spec\\.ts$",
+    "testRegex": ".*\\.(spec|e2e-spec)\\.ts$",
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"
     },
