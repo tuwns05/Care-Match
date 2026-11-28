@@ -1,12 +1,12 @@
 # Care Platform — Hệ thống Đặt lịch và Điều phối Chăm sóc Sức khỏe Tại nhà (SOA)
 
-Hệ thống backend theo kiến trúc **Service-Oriented Architecture (SOA)** xây dựng bằng **NestJS Monorepo**, **PostgreSQL 16** (cách ly theo schema & role riêng cho từng service), **Redis 7 + BullMQ**, **Qdrant Vector Database** và **Self-hosted Python Embedding Service (`bge-m3`)**.
+Hệ thống backend theo kiến trúc **Service-Oriented Architecture (SOA)** xây dựng bằng **NestJS Monorepo**, **PostgreSQL 16** (mỗi service một database & role riêng biệt trên 1 container PostgreSQL), **Redis 7 + BullMQ**, **Qdrant Vector Database** và **Self-hosted Python Embedding Service (`bge-m3`)**.
 
 ---
 
 ## 1. Bảng Cổng & Dịch vụ
 
-| Ứng dụng | Cổng | Schema PostgreSQL | Role PostgreSQL | Bảng dữ liệu | Swagger | Healthcheck |
+| Ứng dụng | Cổng | Database PostgreSQL | Role PostgreSQL | Bảng dữ liệu | Swagger | Healthcheck |
 | --- | :---: | --- | --- | --- | --- | --- |
 | `api-gateway` | `3000` | *(Không có)* | *(Không có)* | *(Không có)* | `http://localhost:3000/docs` | `http://localhost:3000/health` |
 | `auth-service` | `3001` | `auth_db` | `auth_role` | `users` | `http://localhost:3001/docs` | `http://localhost:3001/health` |
@@ -19,7 +19,7 @@ Hệ thống backend theo kiến trúc **Service-Oriented Architecture (SOA)** x
 | `care-record-service` | `3008` | `care_record_db` | `care_record_role` | `care_records` | `http://localhost:3008/docs` | `http://localhost:3008/health` |
 
 ### Hạ tầng nội bộ (Docker Compose)
-* **PostgreSQL 16**: `127.0.0.1:5432` (database `care_platform`)
+* **PostgreSQL 16**: `127.0.0.1:5432` (8 database độc lập: `auth_db`, `profile_db`, `catalog_db`, `scheduling_db`, `payment_db`, `notification_db`, `booking_db`, `care_record_db`)
 * **Redis 7**: `127.0.0.1:6379`
 * **Qdrant**: `127.0.0.1:6333` (chỉ `booking-process-service` gọi)
 * **Python Embedding Container**: `127.0.0.1:8080` (chỉ `booking-process-service` gọi)
@@ -86,7 +86,7 @@ npm run seed:run:all
 # Chạy unit tests cho thư viện dùng chung (libs/common)
 npm run test:unit
 
-# Chạy test kiểm tra phân quyền & cách ly 8 schema/role trên PostgreSQL thật
+# Chạy test kiểm tra phân quyền & cách ly 8 database/role trên PostgreSQL thật
 npm run test:infra
 
 # Chạy smoke tests cho toàn bộ 9 ứng dụng

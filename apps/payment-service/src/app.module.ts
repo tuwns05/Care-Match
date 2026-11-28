@@ -3,11 +3,16 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AllExceptionsFilter, JwtAuthGuard, RequestIdMiddleware, RolesGuard } from '@app/common';
+import {
+  AllExceptionsFilter,
+  HealthModule,
+  JwtAuthGuard,
+  RequestIdMiddleware,
+  RolesGuard,
+} from '@app/common';
 import { SERVICE_NAMES } from '@app/contracts';
 import { buildTypeOrmModuleOptions } from '@app/database';
 import { validatePaymentEnv } from './config/payment.config';
-import { PaymentHealthModule } from './health/payment-health.module';
 import { PaymentEntity } from './modules/payments/entities/payment.entity';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { WalletTransactionEntity } from './modules/wallet/entities/wallet-transaction.entity';
@@ -25,7 +30,11 @@ import { WalletModule } from './modules/wallet/wallet.module';
     JwtModule.register({
       secret: process.env.JWT_ACCESS_SECRET || 'dev_jwt_access_secret_change_in_prod',
     }),
-    PaymentHealthModule,
+    HealthModule.register({
+      serviceName: SERVICE_NAMES.PAYMENT,
+      checkDatabase: true,
+      checkRedis: false,
+    }),
     PaymentsModule,
     WalletModule,
   ],

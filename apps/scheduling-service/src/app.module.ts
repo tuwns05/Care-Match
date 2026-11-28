@@ -3,11 +3,16 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AllExceptionsFilter, JwtAuthGuard, RequestIdMiddleware, RolesGuard } from '@app/common';
+import {
+  AllExceptionsFilter,
+  HealthModule,
+  JwtAuthGuard,
+  RequestIdMiddleware,
+  RolesGuard,
+} from '@app/common';
 import { SERVICE_NAMES } from '@app/contracts';
 import { buildTypeOrmModuleOptions } from '@app/database';
 import { validateSchedulingEnv } from './config/scheduling.config';
-import { SchedulingHealthModule } from './health/scheduling-health.module';
 import { ScheduleEntity } from './modules/schedules/entities/schedule.entity';
 import { SchedulesModule } from './modules/schedules/schedules.module';
 
@@ -21,7 +26,11 @@ import { SchedulesModule } from './modules/schedules/schedules.module';
     JwtModule.register({
       secret: process.env.JWT_ACCESS_SECRET || 'dev_jwt_access_secret_change_in_prod',
     }),
-    SchedulingHealthModule,
+    HealthModule.register({
+      serviceName: SERVICE_NAMES.SCHEDULING,
+      checkDatabase: true,
+      checkRedis: true,
+    }),
     SchedulesModule,
   ],
   providers: [

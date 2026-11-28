@@ -3,11 +3,16 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AllExceptionsFilter, JwtAuthGuard, RequestIdMiddleware, RolesGuard } from '@app/common';
+import {
+  AllExceptionsFilter,
+  HealthModule,
+  JwtAuthGuard,
+  RequestIdMiddleware,
+  RolesGuard,
+} from '@app/common';
 import { SERVICE_NAMES } from '@app/contracts';
 import { buildTypeOrmModuleOptions } from '@app/database';
 import { validateProfileEnv } from './config/profile.config';
-import { ProfileHealthModule } from './health/profile-health.module';
 import { CaregiversModule } from './modules/caregivers/caregivers.module';
 import { CaregiverEntity } from './modules/caregivers/entities/caregiver.entity';
 import { FeedbackEntity } from './modules/feedbacks/entities/feedback.entity';
@@ -31,7 +36,11 @@ import { PatientsModule } from './modules/patients/patients.module';
     JwtModule.register({
       secret: process.env.JWT_ACCESS_SECRET || 'dev_jwt_access_secret_change_in_prod',
     }),
-    ProfileHealthModule,
+    HealthModule.register({
+      serviceName: SERVICE_NAMES.PROFILE,
+      checkDatabase: true,
+      checkRedis: false,
+    }),
     PatientsModule,
     CaregiversModule,
     FeedbacksModule,

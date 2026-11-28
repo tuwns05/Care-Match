@@ -4,31 +4,31 @@ services:
     container_name: care_platform_postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
       POSTGRES_USER: ${POSTGRES_ADMIN_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-postgres_example_password}
-      AUTH_DB_SCHEMA: ${AUTH_DB_SCHEMA:-auth_db}
+      AUTH_DB_NAME: ${AUTH_DB_NAME:-auth_db}
       AUTH_DB_USER: ${AUTH_DB_USER:-auth_role}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_example_password}
-      PROFILE_DB_SCHEMA: ${PROFILE_DB_SCHEMA:-profile_db}
+      PROFILE_DB_NAME: ${PROFILE_DB_NAME:-profile_db}
       PROFILE_DB_USER: ${PROFILE_DB_USER:-profile_role}
       PROFILE_DB_PASSWORD: ${PROFILE_DB_PASSWORD:-profile_example_password}
-      CATALOG_DB_SCHEMA: ${CATALOG_DB_SCHEMA:-catalog_db}
+      CATALOG_DB_NAME: ${CATALOG_DB_NAME:-catalog_db}
       CATALOG_DB_USER: ${CATALOG_DB_USER:-catalog_role}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_example_password}
-      SCHEDULING_DB_SCHEMA: ${SCHEDULING_DB_SCHEMA:-scheduling_db}
+      SCHEDULING_DB_NAME: ${SCHEDULING_DB_NAME:-scheduling_db}
       SCHEDULING_DB_USER: ${SCHEDULING_DB_USER:-scheduling_role}
       SCHEDULING_DB_PASSWORD: ${SCHEDULING_DB_PASSWORD:-scheduling_example_password}
-      PAYMENT_DB_SCHEMA: ${PAYMENT_DB_SCHEMA:-payment_db}
+      PAYMENT_DB_NAME: ${PAYMENT_DB_NAME:-payment_db}
       PAYMENT_DB_USER: ${PAYMENT_DB_USER:-payment_role}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_example_password}
-      NOTIFICATION_DB_SCHEMA: ${NOTIFICATION_DB_SCHEMA:-notification_db}
+      NOTIFICATION_DB_NAME: ${NOTIFICATION_DB_NAME:-notification_db}
       NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:-notification_role}
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_example_password}
-      BOOKING_DB_SCHEMA: ${BOOKING_DB_SCHEMA:-booking_db}
+      BOOKING_DB_NAME: ${BOOKING_DB_NAME:-booking_db}
       BOOKING_DB_USER: ${BOOKING_DB_USER:-booking_role}
       BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:-booking_example_password}
-      CARE_RECORD_DB_SCHEMA: ${CARE_RECORD_DB_SCHEMA:-care_record_db}
+      CARE_RECORD_DB_NAME: ${CARE_RECORD_DB_NAME:-care_record_db}
       CARE_RECORD_DB_USER: ${CARE_RECORD_DB_USER:-care_record_role}
       CARE_RECORD_DB_PASSWORD: ${CARE_RECORD_DB_PASSWORD:-care_record_example_password}
     ports:
@@ -128,8 +128,7 @@ services:
       AUTH_SERVICE_PORT: 3001
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
-      AUTH_DB_SCHEMA: ${AUTH_DB_SCHEMA:-auth_db}
+      AUTH_DB_NAME: ${AUTH_DB_NAME:-auth_db}
       AUTH_DB_USER: ${AUTH_DB_USER:-auth_role}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-auth_example_password}
       REDIS_URL: redis://redis:6379
@@ -154,8 +153,7 @@ services:
       PROFILE_SERVICE_PORT: 3002
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
-      PROFILE_DB_SCHEMA: ${PROFILE_DB_SCHEMA:-profile_db}
+      PROFILE_DB_NAME: ${PROFILE_DB_NAME:-profile_db}
       PROFILE_DB_USER: ${PROFILE_DB_USER:-profile_role}
       PROFILE_DB_PASSWORD: ${PROFILE_DB_PASSWORD:-profile_example_password}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
@@ -177,8 +175,7 @@ services:
       CATALOG_SERVICE_PORT: 3003
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
-      CATALOG_DB_SCHEMA: ${CATALOG_DB_SCHEMA:-catalog_db}
+      CATALOG_DB_NAME: ${CATALOG_DB_NAME:-catalog_db}
       CATALOG_DB_USER: ${CATALOG_DB_USER:-catalog_role}
       CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog_example_password}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
@@ -200,8 +197,7 @@ services:
       SCHEDULING_SERVICE_PORT: 3004
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
-      SCHEDULING_DB_SCHEMA: ${SCHEDULING_DB_SCHEMA:-scheduling_db}
+      SCHEDULING_DB_NAME: ${SCHEDULING_DB_NAME:-scheduling_db}
       SCHEDULING_DB_USER: ${SCHEDULING_DB_USER:-scheduling_role}
       SCHEDULING_DB_PASSWORD: ${SCHEDULING_DB_PASSWORD:-scheduling_example_password}
       REDIS_URL: redis://redis:6379
@@ -226,8 +222,7 @@ services:
       PAYMENT_SERVICE_PORT: 3005
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
-      PAYMENT_DB_SCHEMA: ${PAYMENT_DB_SCHEMA:-payment_db}
+      PAYMENT_DB_NAME: ${PAYMENT_DB_NAME:-payment_db}
       PAYMENT_DB_USER: ${PAYMENT_DB_USER:-payment_role}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_example_password}
       BOOKING_PROCESS_SERVICE_URL: http://booking-process-service:3007
@@ -250,8 +245,7 @@ services:
       NOTIFICATION_SERVICE_PORT: 3006
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
-      NOTIFICATION_DB_SCHEMA: ${NOTIFICATION_DB_SCHEMA:-notification_db}
+      NOTIFICATION_DB_NAME: ${NOTIFICATION_DB_NAME:-notification_db}
       NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:-notification_role}
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_example_password}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
@@ -273,8 +267,7 @@ services:
       BOOKING_PROCESS_SERVICE_PORT: 3007
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
-      BOOKING_DB_SCHEMA: ${BOOKING_DB_SCHEMA:-booking_db}
+      BOOKING_DB_NAME: ${BOOKING_DB_NAME:-booking_db}
       BOOKING_DB_USER: ${BOOKING_DB_USER:-booking_role}
       BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:-booking_example_password}
       REDIS_URL: redis://redis:6379
@@ -310,8 +303,7 @@ services:
       CARE_RECORD_SERVICE_PORT: 3008
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-care_platform}
-      CARE_RECORD_DB_SCHEMA: ${CARE_RECORD_DB_SCHEMA:-care_record_db}
+      CARE_RECORD_DB_NAME: ${CARE_RECORD_DB_NAME:-care_record_db}
       CARE_RECORD_DB_USER: ${CARE_RECORD_DB_USER:-care_record_role}
       CARE_RECORD_DB_PASSWORD: ${CARE_RECORD_DB_PASSWORD:-care_record_example_password}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}

@@ -13,3 +13,4 @@ export * from './logger/redacting.logger';
 export * from './swagger/swagger';
 export * from './config/env.validation';
 export * from './health/health.module';
+export * from './bootstrap/bootstrap';

@@ -5,8 +5,8 @@ import { TypeOrmModuleOptions } from '@nestjs/typeorm';
 import { SERVICE_NAMES } from '@app/contracts';
 
 export interface ServiceDbEnvConfig {
-  schemaEnv: string;
-  defaultSchema: string;
+  databaseEnv: string;
+  defaultDatabase: string;
   userEnv: string;
   defaultUser: string;
   passwordEnv: string;
@@ -15,64 +15,64 @@ export interface ServiceDbEnvConfig {
 
 export const SERVICE_DB_MAP: Record<string, ServiceDbEnvConfig> = {
   [SERVICE_NAMES.AUTH]: {
-    schemaEnv: 'AUTH_DB_SCHEMA',
-    defaultSchema: 'auth_db',
+    databaseEnv: 'AUTH_DB_NAME',
+    defaultDatabase: 'auth_db',
     userEnv: 'AUTH_DB_USER',
     defaultUser: 'auth_role',
     passwordEnv: 'AUTH_DB_PASSWORD',
     defaultPassword: 'auth_example_password',
   },
   [SERVICE_NAMES.PROFILE]: {
-    schemaEnv: 'PROFILE_DB_SCHEMA',
-    defaultSchema: 'profile_db',
+    databaseEnv: 'PROFILE_DB_NAME',
+    defaultDatabase: 'profile_db',
     userEnv: 'PROFILE_DB_USER',
     defaultUser: 'profile_role',
     passwordEnv: 'PROFILE_DB_PASSWORD',
     defaultPassword: 'profile_example_password',
   },
   [SERVICE_NAMES.CATALOG]: {
-    schemaEnv: 'CATALOG_DB_SCHEMA',
-    defaultSchema: 'catalog_db',
+    databaseEnv: 'CATALOG_DB_NAME',
+    defaultDatabase: 'catalog_db',
     userEnv: 'CATALOG_DB_USER',
     defaultUser: 'catalog_role',
     passwordEnv: 'CATALOG_DB_PASSWORD',
     defaultPassword: 'catalog_example_password',
   },
   [SERVICE_NAMES.SCHEDULING]: {
-    schemaEnv: 'SCHEDULING_DB_SCHEMA',
-    defaultSchema: 'scheduling_db',
+    databaseEnv: 'SCHEDULING_DB_NAME',
+    defaultDatabase: 'scheduling_db',
     userEnv: 'SCHEDULING_DB_USER',
     defaultUser: 'scheduling_role',
     passwordEnv: 'SCHEDULING_DB_PASSWORD',
     defaultPassword: 'scheduling_example_password',
   },
   [SERVICE_NAMES.PAYMENT]: {
-    schemaEnv: 'PAYMENT_DB_SCHEMA',
-    defaultSchema: 'payment_db',
+    databaseEnv: 'PAYMENT_DB_NAME',
+    defaultDatabase: 'payment_db',
     userEnv: 'PAYMENT_DB_USER',
     defaultUser: 'payment_role',
     passwordEnv: 'PAYMENT_DB_PASSWORD',
     defaultPassword: 'payment_example_password',
   },
   [SERVICE_NAMES.NOTIFICATION]: {
-    schemaEnv: 'NOTIFICATION_DB_SCHEMA',
-    defaultSchema: 'notification_db',
+    databaseEnv: 'NOTIFICATION_DB_NAME',
+    defaultDatabase: 'notification_db',
     userEnv: 'NOTIFICATION_DB_USER',
     defaultUser: 'notification_role',
     passwordEnv: 'NOTIFICATION_DB_PASSWORD',
     defaultPassword: 'notification_example_password',
   },
   [SERVICE_NAMES.BOOKING_PROCESS]: {
-    schemaEnv: 'BOOKING_DB_SCHEMA',
-    defaultSchema: 'booking_db',
+    databaseEnv: 'BOOKING_DB_NAME',
+    defaultDatabase: 'booking_db',
     userEnv: 'BOOKING_DB_USER',
     defaultUser: 'booking_role',
     passwordEnv: 'BOOKING_DB_PASSWORD',
     defaultPassword: 'booking_example_password',
   },
   [SERVICE_NAMES.CARE_RECORD]: {
-    schemaEnv: 'CARE_RECORD_DB_SCHEMA',
-    defaultSchema: 'care_record_db',
+    databaseEnv: 'CARE_RECORD_DB_NAME',
+    defaultDatabase: 'care_record_db',
     userEnv: 'CARE_RECORD_DB_USER',
     defaultUser: 'care_record_role',
     passwordEnv: 'CARE_RECORD_DB_PASSWORD',
@@ -92,8 +92,7 @@ export function buildDataSourceOptions(
 
   const host = process.env.POSTGRES_HOST || '127.0.0.1';
   const port = Number(process.env.POSTGRES_PORT || 5432);
-  const database = process.env.POSTGRES_DB || 'care_platform';
-  const schema = process.env[cfg.schemaEnv] || cfg.defaultSchema;
+  const database = process.env[cfg.databaseEnv] || cfg.defaultDatabase;
   const username = process.env[cfg.userEnv] || cfg.defaultUser;
   const password = process.env[cfg.passwordEnv] || cfg.defaultPassword;
 
@@ -102,12 +101,11 @@ export function buildDataSourceOptions(
     host,
     port,
     database,
-    schema,
     username,
     password,
     entities,
     migrations,
-    migrationsTableName: `typeorm_migrations_${schema}`,
+    migrationsTableName: 'typeorm_migrations',
     synchronize: false,
     logging: false,
   };
@@ -141,7 +139,7 @@ export async function runServiceMigrations(serviceName: string): Promise<void> {
   try {
     const executed = await dataSource.runMigrations();
     console.log(
-      `[database] Service "${serviceName}" (${options.schema}): executed ${executed.length} migration(s).`,
+      `[database] Service "${serviceName}" (${options.database}): executed ${executed.length} migration(s).`,
     );
   } finally {
     await dataSource.destroy();

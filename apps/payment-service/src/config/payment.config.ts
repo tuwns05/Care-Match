@@ -1,9 +1,9 @@
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
-import { BaseEnvironmentVariables, validateEnvironment } from '@app/common';
+import { DatabaseEnvVariables, validateEnvironment } from '@app/common';
 import { SERVICE_PORTS } from '@app/contracts';
 
-export class PaymentEnvVariables extends BaseEnvironmentVariables {
+export class PaymentEnvVariables extends DatabaseEnvVariables {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -13,20 +13,7 @@ export class PaymentEnvVariables extends BaseEnvironmentVariables {
 
   @IsOptional()
   @IsString()
-  POSTGRES_HOST: string = '127.0.0.1';
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  POSTGRES_PORT: number = 5432;
-
-  @IsOptional()
-  @IsString()
-  POSTGRES_DB: string = 'care_platform';
-
-  @IsOptional()
-  @IsString()
-  PAYMENT_DB_SCHEMA: string = 'payment_db';
+  PAYMENT_DB_NAME: string = 'payment_db';
 
   @IsOptional()
   @IsString()

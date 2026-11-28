@@ -1,9 +1,9 @@
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
-import { BaseEnvironmentVariables, validateEnvironment } from '@app/common';
+import { DatabaseEnvVariables, validateEnvironment } from '@app/common';
 import { SERVICE_PORTS } from '@app/contracts';
 
-export class BookingEnvVariables extends BaseEnvironmentVariables {
+export class BookingEnvVariables extends DatabaseEnvVariables {
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -13,20 +13,7 @@ export class BookingEnvVariables extends BaseEnvironmentVariables {
 
   @IsOptional()
   @IsString()
-  POSTGRES_HOST: string = '127.0.0.1';
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  POSTGRES_PORT: number = 5432;
-
-  @IsOptional()
-  @IsString()
-  POSTGRES_DB: string = 'care_platform';
-
-  @IsOptional()
-  @IsString()
-  BOOKING_DB_SCHEMA: string = 'booking_db';
+  BOOKING_DB_NAME: string = 'booking_db';
 
   @IsOptional()
   @IsString()

@@ -11,3 +11,5 @@ yarn-error.log*
 .idea/
 .vscode/
 *.tsbuildinfo
+.agents/
+skills-lock.json

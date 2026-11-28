@@ -13,7 +13,7 @@ Hệ thống **Care Platform** được thiết kế theo kiến trúc hướng 
 
 ## 2. Bảng Tổng hợp các Service
 
-| STT | Tên Service | Cổng | Schema DB | Role DB | Các Bảng (14 bảng) | Modules | Hạ tầng sử dụng |
+| STT | Tên Service | Cổng | Database | Role DB | Các Bảng (14 bảng) | Modules | Hạ tầng sử dụng |
 | :-: | --- | :-: | --- | --- | --- | --- | --- |
 | 0 | `api-gateway` | `3000` | *(Không)* | *(Không)* | *(Không)* | `proxy`, `security`, `health` | *(Không)* |
 | 1 | `auth-service` | `3001` | `auth_db` | `auth_role` | `users` | `auth`, `users` | PostgreSQL, Redis (refresh token) |
@@ -64,7 +64,7 @@ flowchart TB
     PAY -->|"/internal/bookings/:id/payment-result"| BOOK
 
     subgraph Infra["Infrastructure Layer (Docker Internal Network)"]
-        PG[("PostgreSQL 16\n(1 DB care_platform - 8 Schemas & 8 Roles)")]
+        PG[("PostgreSQL 16\n(8 Databases & 8 Roles độc lập)")]
         REDIS[("Redis 7\n(Refresh Token, Slot Lock, BullMQ)")]
         QDRANT[("Qdrant Vector DB\n(caregivers collection)")]
         EMBED["Python FastAPI Embedding\n(Self-hosted bge-m3)"]
@@ -78,14 +78,14 @@ flowchart TB
 
 ---
 
-## 4. Chiến lược Cơ sở Dữ liệu: Một Máy chủ Vật lý, Nhiều Schema & Role Cách ly
+## 4. Chiến lược Cơ sở Dữ liệu: Database-per-Service (8 Database & 8 Role Độc lập trên 1 Máy chủ PostgreSQL)
 
 ### Lý do lựa chọn
-Thay vì khởi chạy 8 container PostgreSQL riêng biệt (tiêu tốn nhiều RAM và chi phí vận hành khi chạy cục bộ hoặc triển khai đồ án), hệ thống sử dụng **một máy chủ PostgreSQL 16 duy nhất** với một database `care_platform`, nhưng **cách ly chặt chẽ ở tầng logic và phân quyền** thành **8 schema và 8 role riêng biệt**.
+Thay vì khởi chạy 8 container PostgreSQL riêng biệt (tiêu tốn nhiều RAM và chi phí vận hành khi chạy cục bộ hoặc triển khai đồ án), hệ thống sử dụng **một container PostgreSQL 16 duy nhất** nhưng khởi tạo **8 database hoàn toàn tách biệt** (`auth_db`, `profile_db`, `catalog_db`, `scheduling_db`, `payment_db`, `notification_db`, `booking_db`, `care_record_db`) cùng **8 role riêng biệt**.
 
 ### Cơ chế cưỡng chế cách ly (Enforced Isolation)
-1. **Không chia sẻ quyền**: Script khởi tạo `infra/postgres/init/01-init-schemas-and-roles.sh` thu hồi toàn bộ quyền trên schema `public` từ `PUBLIC` (`REVOKE ALL ON SCHEMA public FROM PUBLIC`).
-2. **Mỗi Service một Role & một Schema**: Mỗi role (ví dụ `auth_role`) chỉ được cấp quyền `USAGE, CREATE` và quyền thao tác bảng trên đúng schema của mình (`auth_db`), đồng thời cố định `search_path` về schema đó.
-3. **Cấm truy vấn chéo Schema & Cấm import chéo Entity**:
+1. **Không chia sẻ quyền kết nối**: Script khởi tạo `infra/postgres/init/01-init-databases-and-roles.sh` thu hồi toàn bộ quyền từ `PUBLIC` trên từng database (`REVOKE ALL ON DATABASE <db> FROM PUBLIC`).
+2. **Mỗi Service một Database & một Role**: Mỗi role (ví dụ `auth_role`) là chủ sở hữu (`OWNER`) và chỉ được cấp quyền `CONNECT` vào đúng database của mình (`auth_db`).
+3. **Cấm truy vấn chéo Database & Cấm import chéo Entity**:
    * Ở tầng ứng dụng: Không service nào được import entity của service khác.
-   * Ở tầng CSDL: Nếu một service cố tình viết câu lệnh SQL đọc bảng ở schema của service khác (ví dụ `profile_role` truy vấn `SELECT * FROM auth_db.users`), PostgreSQL sẽ từ chối ngay với lỗi `permission denied for schema` (được kiểm chứng tự động bằng test tích hợp `infra/postgres-isolation.spec.ts`).
+   * Ở tầng CSDL: PostgreSQL từ chối hoàn toàn truy vấn chéo database (`cross-database references are not implemented`), đồng thời từ chối kết nối trái phép sang database của service khác (`permission denied for database`). Cơ chế này được kiểm chứng tự động bằng test tích hợp `infra/postgres-isolation.spec.ts`.

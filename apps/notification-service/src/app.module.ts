@@ -3,11 +3,16 @@ import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AllExceptionsFilter, JwtAuthGuard, RequestIdMiddleware, RolesGuard } from '@app/common';
+import {
+  AllExceptionsFilter,
+  HealthModule,
+  JwtAuthGuard,
+  RequestIdMiddleware,
+  RolesGuard,
+} from '@app/common';
 import { SERVICE_NAMES } from '@app/contracts';
 import { buildTypeOrmModuleOptions } from '@app/database';
 import { validateNotificationEnv } from './config/notification.config';
-import { NotificationHealthModule } from './health/notification-health.module';
 import { MessageEntity } from './modules/messages/entities/message.entity';
 import { MessagesModule } from './modules/messages/messages.module';
 import { NotificationEntity } from './modules/notifications/entities/notification.entity';
@@ -25,7 +30,11 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
     JwtModule.register({
       secret: process.env.JWT_ACCESS_SECRET || 'dev_jwt_access_secret_change_in_prod',
     }),
-    NotificationHealthModule,
+    HealthModule.register({
+      serviceName: SERVICE_NAMES.NOTIFICATION,
+      checkDatabase: true,
+      checkRedis: false,
+    }),
     NotificationsModule,
     MessagesModule,
   ],

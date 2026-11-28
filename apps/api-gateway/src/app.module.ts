@@ -3,9 +3,9 @@ import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
-import { AllExceptionsFilter, RequestIdMiddleware } from '@app/common';
+import { AllExceptionsFilter, HealthModule, RequestIdMiddleware } from '@app/common';
+import { SERVICE_NAMES } from '@app/contracts';
 import { validateGatewayEnv } from './config/gateway.config';
-import { GatewayHealthModule } from './health/gateway-health.module';
 import { ProxyController } from './proxy/proxy.controller';
 import { ProxyService } from './proxy/proxy.service';
 import { GatewaySecurityGuard } from './security/gateway-security.guard';
@@ -20,7 +20,11 @@ import { GatewaySecurityGuard } from './security/gateway-security.guard';
       secret: process.env.JWT_ACCESS_SECRET || 'dev_jwt_access_secret_change_in_prod',
     }),
     HttpModule,
-    GatewayHealthModule,
+    HealthModule.register({
+      serviceName: SERVICE_NAMES.API_GATEWAY,
+      checkDatabase: false,
+      checkRedis: false,
+    }),
   ],
   controllers: [ProxyController],
   providers: [

@@ -22,6 +22,17 @@ export class BaseEnvironmentVariables {
   INTERNAL_API_KEY: string = 'dev_internal_api_key_change_in_prod';
 }
 
+export class DatabaseEnvVariables extends BaseEnvironmentVariables {
+  @IsOptional()
+  @IsString()
+  POSTGRES_HOST: string = '127.0.0.1';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  POSTGRES_PORT: number = 5432;
+}
+
 export function validateEnvironment<T extends object>(
   config: Record<string, unknown>,
   envClass: new () => T = BaseEnvironmentVariables as unknown as new () => T,
