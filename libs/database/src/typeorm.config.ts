@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import { DataSource } from 'typeorm';
 import { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
@@ -147,7 +148,31 @@ export async function runServiceMigrations(serviceName: string): Promise<void> {
 }
 
 export async function runServiceSeeds(serviceName: string): Promise<void> {
-  console.log(
-    `[database] Service "${serviceName}": seed runner invoked (no seeds configured in Phase 0).`,
+  const seedPath = path.join(
+    process.cwd(),
+    'apps',
+    serviceName,
+    'src',
+    'database',
+    'seeds',
+    'seed.ts',
   );
+  if (!fs.existsSync(seedPath)) {
+    console.log(`[database] Service "${serviceName}": no seed.ts found, skipping.`);
+    return;
+  }
+
+  const seedModule = await import(seedPath);
+  if (typeof seedModule.seed !== 'function') {
+    throw new Error(`Seed file "${seedPath}" must export an async seed(dataSource) function.`);
+  }
+
+  const options = buildDataSourceOptions(serviceName);
+  const dataSource = new DataSource(options);
+  await dataSource.initialize();
+  try {
+    await seedModule.seed(dataSource);
+  } finally {
+    await dataSource.destroy();
+  }
 }

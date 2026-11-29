@@ -30,9 +30,9 @@ describe('Catalog Service Smoke Tests', () => {
     expect(res.body.components.postgres).toBeDefined();
   });
 
-  it('GET /services (public) returns 501 NOT_IMPLEMENTED', async () => {
-    const res = await request(app.getHttpServer()).get('/services').expect(501);
-    expect(res.body.code).toBe('NOT_IMPLEMENTED');
+  it('GET /services (public) returns 200 paginated list', async () => {
+    const res = await request(app.getHttpServer()).get('/services').expect(200);
+    expect(Array.isArray(res.body.items)).toBe(true);
   });
 
   it('POST /services without JWT returns 401 UNAUTHORIZED', async () => {

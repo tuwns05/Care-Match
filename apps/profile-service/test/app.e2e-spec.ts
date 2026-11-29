@@ -31,17 +31,18 @@ describe('Profile Service Smoke Tests', () => {
     expect(res.body.components.postgres).toBeDefined();
   });
 
-  it('GET /caregivers (public) returns 501 NOT_IMPLEMENTED', async () => {
-    const res = await request(app.getHttpServer()).get('/caregivers').expect(501);
-    expect(res.body.code).toBe('NOT_IMPLEMENTED');
+  it('GET /caregivers (public) returns 200 paginated list', async () => {
+    const res = await request(app.getHttpServer()).get('/caregivers').expect(200);
+    expect(Array.isArray(res.body.items)).toBe(true);
   });
 
   it('GET /internal/caregivers/index-feed requires x-internal-key header', async () => {
     await request(app.getHttpServer()).get('/internal/caregivers/index-feed').expect(401);
 
-    await request(app.getHttpServer())
+    const res = await request(app.getHttpServer())
       .get('/internal/caregivers/index-feed')
       .set('x-internal-key', 'test_internal_key')
-      .expect(501);
+      .expect(200);
+    expect(Array.isArray(res.body.items)).toBe(true);
   });
 });

@@ -35,21 +35,16 @@ describe('Auth Service Smoke Tests', () => {
     expect(res.body.components.redis).toBeDefined();
   });
 
-  it('POST /auth/login returns 501 NOT_IMPLEMENTED with standardized error body', async () => {
+  it('POST /auth/login with unknown user returns 401 INVALID_CREDENTIALS', async () => {
     const res = await request(app.getHttpServer())
       .post('/auth/login')
-      .send({ emailOrPhone: 'user@example.com', password: 'Password@123' })
-      .expect(501);
+      .send({ emailOrPhone: 'nonexistent@example.com', password: 'Password@123' })
+      .expect(401);
 
-    expect(res.body).toEqual({
-      statusCode: 501,
-      code: 'NOT_IMPLEMENTED',
-      message: 'Chức năng chưa được cài đặt',
-      details: [],
-    });
+    expect(res.body.code).toBe('INVALID_CREDENTIALS');
   });
 
-  it('GET /users requires ADMIN role (returns 401 without token, 403 for CUSTOMER, 501 for ADMIN)', async () => {
+  it('GET /users requires ADMIN role (returns 401 without token, 403 for CUSTOMER, 200 for ADMIN)', async () => {
     await request(app.getHttpServer()).get('/users').expect(401);
 
     const customerToken = jwtService.sign({ sub: 'u1', role: Role.CUSTOMER });
@@ -59,9 +54,10 @@ describe('Auth Service Smoke Tests', () => {
       .expect(403);
 
     const adminToken = jwtService.sign({ sub: 'u2', role: Role.ADMIN });
-    await request(app.getHttpServer())
+    const res = await request(app.getHttpServer())
       .get('/users')
       .set('Authorization', `Bearer ${adminToken}`)
-      .expect(501);
+      .expect(200);
+    expect(Array.isArray(res.body.items)).toBe(true);
   });
 });

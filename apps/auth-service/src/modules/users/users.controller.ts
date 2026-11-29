@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Roles } from '@app/common';
+import { CurrentUser, Roles } from '@app/common';
 import { Role } from '@app/contracts';
 import {
   ChangePasswordDto,
@@ -18,20 +18,20 @@ export class UsersController {
 
   @Get('me')
   @ApiOperation({ summary: 'Xem thông tin tài khoản hiện tại' })
-  getMe() {
-    return this.usersService.getMe();
+  getMe(@CurrentUser('sub') userId: string) {
+    return this.usersService.getMe(userId);
   }
 
   @Patch('me')
   @ApiOperation({ summary: 'Sửa thông tin chung (tên, điện thoại, ảnh)' })
-  updateMe(@Body() dto: UpdateProfileDto) {
-    return this.usersService.updateMe(dto);
+  updateMe(@CurrentUser('sub') userId: string, @Body() dto: UpdateProfileDto) {
+    return this.usersService.updateMe(userId, dto);
   }
 
   @Patch('me/password')
   @ApiOperation({ summary: 'Đổi mật khẩu tài khoản hiện tại' })
-  changePassword(@Body() dto: ChangePasswordDto) {
-    return this.usersService.changePassword(dto);
+  changePassword(@CurrentUser('sub') userId: string, @Body() dto: ChangePasswordDto) {
+    return this.usersService.changePassword(userId, dto);
   }
 
   @Roles(Role.ADMIN)
