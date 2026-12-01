@@ -8,7 +8,14 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { Role } from '@app/contracts';
+import {
+  EkycStatus,
+  GATEWAY_ROUTE_PREFIXES,
+  Role,
+  SERVICE_NAMES,
+  SERVICE_PORTS,
+  SERVICE_SCHEMAS,
+} from '@app/contracts';
 import {
   AllExceptionsFilter,
   AppException,
@@ -199,6 +206,18 @@ describe('libs/common unit tests', () => {
         symptom_note: '[REDACTED]',
         underlying_conditions: '[REDACTED]',
       });
+    });
+  });
+
+  describe('eKYC service contracts', () => {
+    it('registers ekyc-service port, database schema, gateway prefix, and EkycStatus enum', () => {
+      expect(SERVICE_NAMES.EKYC).toBe('ekyc-service');
+      expect(SERVICE_PORTS[SERVICE_NAMES.EKYC]).toBe(3009);
+      expect(SERVICE_SCHEMAS[SERVICE_NAMES.EKYC]).toBe('ekyc_db');
+      expect(GATEWAY_ROUTE_PREFIXES['/ekyc']).toBe(SERVICE_NAMES.EKYC);
+      expect(EkycStatus.PENDING).toBe('PENDING');
+      expect(EkycStatus.VERIFIED).toBe('VERIFIED');
+      expect(EkycStatus.REJECTED).toBe('REJECTED');
     });
   });
 });

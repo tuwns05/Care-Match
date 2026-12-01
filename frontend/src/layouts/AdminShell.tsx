@@ -3,6 +3,7 @@ import {
   ClipboardCheck,
   LogOut,
   Package,
+  ShieldCheck,
   UserCircle2,
   Users,
 } from 'lucide-react';
@@ -12,6 +13,7 @@ import { useAuth } from '../contexts/AuthContext';
 
 const ADMIN_LINKS = [
   { to: '/admin/caregivers', label: 'Duyệt nhân viên', icon: ClipboardCheck },
+  { to: '/admin/ekyc', label: 'Duyệt eKYC', icon: ShieldCheck },
   { to: '/admin/services', label: 'Dịch vụ & ưu đãi', icon: Package },
   { to: '/admin/users', label: 'Tài khoản', icon: Users },
 ];
@@ -122,7 +124,7 @@ export function AdminShell() {
         aria-label="Điều hướng quản trị di động"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-page/95 backdrop-blur-xs pb-safe md:hidden"
       >
-        <div className="grid grid-cols-4 gap-1 px-2 pt-2">
+        <div className="grid grid-cols-5 gap-1 px-2 pt-2">
           {ADMIN_LINKS.map((item) => (
             <NavLink
               key={item.to}

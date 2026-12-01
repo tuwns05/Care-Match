@@ -1,8 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { CheckCircle2, ShieldCheck } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { authApi } from '../api/auth.api';
+import { ekycApi } from '../api/ekyc.api';
 import { StatusDot } from '../components/StatusDot';
 import { useAuth } from '../contexts/AuthContext';
-import { ROLE_LABELS } from '../types';
+import { ROLE_LABELS, type EkycVerification } from '../types';
 
 export function AccountPage() {
   const { user, refreshUser } = useAuth();
@@ -18,6 +21,24 @@ export function AccountPage() {
   const [pwdMsg, setPwdMsg] = useState<string | null>(null);
   const [pwdErr, setPwdErr] = useState<string | null>(null);
   const [savingPwd, setSavingPwd] = useState(false);
+
+  const [ekyc, setEkyc] = useState<EkycVerification | null>(null);
+
+  useEffect(() => {
+    if (user?.role !== 'CAREGIVER') return;
+    let active = true;
+    ekycApi
+      .getMe()
+      .then((res) => {
+        if (active) setEkyc(res);
+      })
+      .catch(() => {
+        // Ignore transient fetch errors so account form remains usable
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.role]);
 
   const handleSaveProfile = async (e: FormEvent) => {
     e.preventDefault();
@@ -71,6 +92,40 @@ export function AccountPage() {
         </div>
         <StatusDot status={user.status} />
       </div>
+
+      {user.role === 'CAREGIVER' && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-[16px] border border-hairline bg-page p-5">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-[16px] font-medium text-ink">Xác minh danh tính (eKYC)</h2>
+              {ekyc?.status === 'VERIFIED' ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[13px] font-medium text-emerald-700">
+                  <CheckCircle2 size={15} strokeWidth={2} />
+                  <span>Đã eKYC</span>
+                </span>
+              ) : (
+                <StatusDot status={ekyc?.status ?? 'UNVERIFIED'} />
+              )}
+            </div>
+            <p className="text-[13px] text-ink-secondary">
+              {ekyc?.status === 'VERIFIED'
+                ? 'Đã hoàn tất xác minh danh tính.'
+                : ekyc?.status === 'PENDING'
+                  ? 'Đang chờ quản trị viên duyệt.'
+                  : ekyc?.status === 'REJECTED'
+                    ? ekyc.failureReason || 'Hồ sơ chưa đạt, vui lòng thực hiện lại'
+                    : 'Xác minh CCCD và khuôn mặt'}
+            </p>
+          </div>
+          <Link
+            to="/ekyc"
+            className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-[14px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover"
+          >
+            <ShieldCheck size={16} strokeWidth={1.5} />
+            <span>Xác minh danh tính / eKYC</span>
+          </Link>
+        </div>
+      )}
 
       <div className="grid gap-6 md:grid-cols-12">
         <form

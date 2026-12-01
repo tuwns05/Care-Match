@@ -90,6 +90,15 @@
         "tsConfigPath": "apps/care-record-service/tsconfig.app.json"
       }
     },
+    "ekyc-service": {
+      "type": "application",
+      "root": "apps/ekyc-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/ekyc-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/ekyc-service/tsconfig.app.json"
+      }
+    },
     "common": {
       "type": "library",
       "root": "libs/common",

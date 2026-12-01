@@ -56,6 +56,10 @@ export class GatewayEnvVariables extends BaseEnvironmentVariables {
   @IsOptional()
   @IsString()
   CARE_RECORD_SERVICE_URL: string = 'http://127.0.0.1:3008';
+
+  @IsOptional()
+  @IsString()
+  EKYC_SERVICE_URL: string = 'http://127.0.0.1:3009';
 }
 
 export function validateGatewayEnv(config: Record<string, unknown>): GatewayEnvVariables {

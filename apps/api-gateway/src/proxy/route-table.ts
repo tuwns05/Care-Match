@@ -98,6 +98,12 @@ export const GATEWAY_ROUTE_TABLE: RouteEntry[] = [
     envUrlKey: 'CARE_RECORD_SERVICE_URL',
     defaultBaseUrl: 'http://127.0.0.1:3008',
   },
+  {
+    prefix: '/ekyc',
+    service: SERVICE_NAMES.EKYC,
+    envUrlKey: 'EKYC_SERVICE_URL',
+    defaultBaseUrl: 'http://127.0.0.1:3009',
+  },
 ];
 
 export function resolveDownstreamRoute(

@@ -42,3 +42,9 @@ export enum MatchMode {
   FALLBACK = 'FALLBACK',
   SIMPLE = 'SIMPLE',
 }
+
+export enum EkycStatus {
+  PENDING = 'PENDING',
+  VERIFIED = 'VERIFIED',
+  REJECTED = 'REJECTED',
+}

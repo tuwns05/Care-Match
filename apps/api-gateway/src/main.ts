@@ -9,4 +9,5 @@ bootstrapApp(AppModule, {
   portEnvVar: 'API_GATEWAY_PORT',
   defaultPort: SERVICE_PORTS['api-gateway'],
   enableCors: true,
+  bodyLimit: '10mb',
 });
