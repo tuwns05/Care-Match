@@ -10,7 +10,6 @@ export const CERT_JOB_BACKOFF_DELAY_MS = 5000; // BullMQ exponential: 5s -> 10s 
 
 export const MEDINET_PORTAL_URL = 'https://tracuu.medinet.org.vn/';
 export const MEDINET_SEARCH_ENDPOINT = 'https://tracuu.medinet.org.vn/chungchihanhnghey';
-export const MOH_PORTAL_URL = 'https://qlhanhnghekcb.gov.vn/';
 
 export const CERT_CACHE_REDIS_TOKEN = 'CERT_CACHE_REDIS_CLIENT';
 

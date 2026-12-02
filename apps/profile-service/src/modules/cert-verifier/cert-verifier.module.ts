@@ -17,7 +17,6 @@ import { CERT_LOOKUP_PROVIDER_TOKEN } from './providers/cert-lookup-provider.int
 import { CompositeCertLookupProvider } from './providers/composite-cert-lookup.provider';
 import { HanoiCertLookupProvider } from './providers/hanoi-cert-lookup.provider';
 import { MedinetCertLookupProvider } from './providers/medinet-cert-lookup.provider';
-import { MockCertLookupProvider } from './providers/mock-cert-lookup.provider';
 
 @Module({
   imports: [
@@ -31,17 +30,14 @@ import { MockCertLookupProvider } from './providers/mock-cert-lookup.provider';
     HanoiCertLookupProvider,
     MedinetCertLookupProvider,
     CompositeCertLookupProvider,
-    MockCertLookupProvider,
     {
       provide: CERT_LOOKUP_PROVIDER_TOKEN,
       useFactory: (
         compositeProvider: CompositeCertLookupProvider,
         hanoiProvider: HanoiCertLookupProvider,
         medinetProvider: MedinetCertLookupProvider,
-        mockProvider: MockCertLookupProvider,
       ) => {
         const mode = (process.env.CERT_VERIFIER_PROVIDER || 'auto').toLowerCase();
-        if (mode === 'mock') return mockProvider;
         if (mode === 'hanoi') return hanoiProvider;
         if (mode === 'medinet') return medinetProvider;
         return compositeProvider;
@@ -50,7 +46,6 @@ import { MockCertLookupProvider } from './providers/mock-cert-lookup.provider';
         CompositeCertLookupProvider,
         HanoiCertLookupProvider,
         MedinetCertLookupProvider,
-        MockCertLookupProvider,
       ],
     },
     {

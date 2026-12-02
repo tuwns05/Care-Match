@@ -8,10 +8,6 @@ const SOURCE_PORTAL = 'HANOI_SUCKHOETHUDO';
 export const HANOI_PORTAL_URL = 'https://suckhoethudo.vn/data-lookup';
 const HANOI_SEARCH_ENDPOINT = 'https://suckhoethudo.vn/api/datasets/cchn/records';
 
-export function buildHanoiDirectRecordUrl(certNumber: string): string {
-  return `${HANOI_SEARCH_ENDPOINT}?page=1&limit=10&search=${encodeURIComponent(certNumber)}`;
-}
-
 interface HanoiRecordItem {
   id?: string | number;
   data?: Record<string, unknown>;

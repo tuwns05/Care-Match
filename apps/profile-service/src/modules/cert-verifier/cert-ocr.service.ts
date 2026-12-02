@@ -159,26 +159,6 @@ export function detectProvinceFromHeader(rawText: string): ProvinceEntry | null 
   return null;
 }
 
-export function inferIssuingAuthorityFromText(
-  provinceCode: string | null,
-  rawText: string,
-): string | null {
-  const fromHeader = detectProvinceFromHeader(rawText);
-  if (fromHeader) {
-    return fromHeader.authority;
-  }
-
-  if (provinceCode) {
-    const mapped = PROVINCE_BY_CODE.get(provinceCode.toUpperCase());
-    if (mapped) {
-      return mapped.authority;
-    }
-    return `Sở Y tế (${provinceCode.toUpperCase()})`;
-  }
-
-  return null;
-}
-
 export function extractCertInfoFromOcrText(rawText: string): {
   certNumber: string | null;
   provinceCode: string | null;

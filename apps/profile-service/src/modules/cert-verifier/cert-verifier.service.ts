@@ -41,10 +41,7 @@ import {
   CertLookupOutcome,
   CertLookupProvider,
 } from './providers/cert-lookup-provider.interface';
-import {
-  buildHanoiDirectRecordUrl,
-  HANOI_PORTAL_URL,
-} from './providers/hanoi-cert-lookup.provider';
+import { HANOI_PORTAL_URL } from './providers/hanoi-cert-lookup.provider';
 import {
   MEDINET_SEARCH_PAGE_URL,
   MedinetCertLookupProvider,
@@ -55,7 +52,6 @@ export interface CertPortalLiveDetail {
   sourcePortal: string;
   certNumber: string;
   searchPageUrl: string;
-  directRecordUrl: string | null;
   fields: Array<{ label: string; value: string }>;
   workplaces: MedinetWorkplaceItem[];
 }
@@ -516,7 +512,6 @@ export class CertVerifierService implements OnModuleInit, OnModuleDestroy {
           sourcePortal: live.sourcePortal,
           certNumber: verification.certNumber,
           searchPageUrl: live.searchPageUrl,
-          directRecordUrl: null,
           fields: live.fields,
           workplaces: live.workplaces,
         };
@@ -540,9 +535,6 @@ export class CertVerifierService implements OnModuleInit, OnModuleDestroy {
       searchPageUrl: isHanoi
         ? HANOI_PORTAL_URL
         : verification.portalUrl || MEDINET_SEARCH_PAGE_URL,
-      directRecordUrl: isHanoi
-        ? buildHanoiDirectRecordUrl(verification.normalizedCertNumber)
-        : null,
       fields,
       workplaces: [],
     };

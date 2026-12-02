@@ -128,7 +128,6 @@ export interface CertPortalLiveDetail {
   sourcePortal: string;
   certNumber: string;
   searchPageUrl: string;
-  directRecordUrl: string | null;
   fields: Array<{ label: string; value: string }>;
   workplaces: Array<{
     facility: string;
