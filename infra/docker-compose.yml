@@ -160,10 +160,17 @@ services:
       PROFILE_DB_NAME: ${PROFILE_DB_NAME:-profile_db}
       PROFILE_DB_USER: ${PROFILE_DB_USER:-profile_role}
       PROFILE_DB_PASSWORD: ${PROFILE_DB_PASSWORD:-profile_example_password}
+      REDIS_URL: redis://redis:6379
+      EKYC_SERVICE_URL: http://ekyc-service:3009
+      AUTH_SERVICE_URL: http://auth-service:3001
+      CERT_VERIFIER_PROVIDER: ${CERT_VERIFIER_PROVIDER:-auto}
+      CERT_VERIFIER_TIMEOUT_MS: ${CERT_VERIFIER_TIMEOUT_MS:-10000}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     networks:
       - care_internal_net
