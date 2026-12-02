@@ -2,6 +2,13 @@ export type Role = 'CUSTOMER' | 'CAREGIVER' | 'ADMIN';
 export type Specialty = 'DOCTOR' | 'NURSE' | 'THERAPIST' | 'CAREGIVER';
 export type CaregiverStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'PAUSED' | 'SUSPENDED';
 export type EkycStatus = 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+export type CertVerificationStatus =
+  | 'CHECKING'
+  | 'MATCH'
+  | 'NAME_MISMATCH'
+  | 'NOT_FOUND'
+  | 'UNABLE_TO_CHECK';
+export type CertNameSource = 'EKYC' | 'AUTH';
 
 export interface EkycVerification {
   id: string | null;
@@ -104,7 +111,78 @@ export interface Patient {
 export interface CaregiverCertificate {
   certCode: string;
   certNumber?: string;
+  issuingAuthority?: string;
   expiryDate?: string;
+  certImage?: string;
+}
+
+export interface CertOcrResult {
+  certNumber: string | null;
+  issuingAuthority: string | null;
+  rawText: string;
+  confidence: 'high' | 'medium' | 'low';
+  warnings: string[];
+}
+
+export interface CertPortalLiveDetail {
+  sourcePortal: string;
+  certNumber: string;
+  searchPageUrl: string;
+  directRecordUrl: string | null;
+  fields: Array<{ label: string; value: string }>;
+  workplaces: Array<{
+    facility: string;
+    position: string | null;
+    department: string | null;
+    startDate: string | null;
+    endDate: string | null;
+    schedule: string | null;
+    address: string | null;
+  }>;
+}
+
+export interface CertMatchedData {
+  fullName: string;
+  certNumber: string;
+  issueDate: string | null;
+  professionalTitle: string | null;
+  practiceScope: string | null;
+  issuingAuthority: string | null;
+  practiceStatus: string | null;
+  detailId?: string | null;
+}
+
+export interface CertificateVerification {
+  id: string;
+  caregiverId: string;
+  certCode: string | null;
+  certNumber: string;
+  normalizedCertNumber: string;
+  issuingAuthority: string | null;
+  sourcePortal: string | null;
+  status: CertVerificationStatus;
+  expectedName: string | null;
+  nameSource: CertNameSource | null;
+  matchedData: CertMatchedData | null;
+  specialtyWarning: boolean;
+  portalUrl: string | null;
+  errorMessage: string | null;
+  checkedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VerifyCertificatesResponse {
+  caregiverId: string;
+  status: CertVerificationStatus | null;
+  jobIds: string[];
+  jobs: Array<{
+    verificationId: string;
+    jobId: string;
+    certNumber: string;
+    status: CertVerificationStatus;
+    reused: boolean;
+  }>;
 }
 
 export interface CaregiverProfile {
@@ -122,6 +200,9 @@ export interface CaregiverProfile {
   ratingCount: number;
   status: CaregiverStatus;
   approvalReason: string | null;
+  approvedBy?: string | null;
+  verificationSnapshot?: Record<string, unknown>[] | null;
+  certificateVerifications?: CertificateVerification[];
   createdAt: string;
   updatedAt: string;
 }

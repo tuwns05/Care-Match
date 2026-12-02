@@ -2,9 +2,13 @@ import type {
   CaregiverCertificate,
   CaregiverProfile,
   CaregiverStatus,
+  CertificateVerification,
+  CertOcrResult,
+  CertPortalLiveDetail,
   PaginatedResult,
   Patient,
   Specialty,
+  VerifyCertificatesResponse,
 } from '../types';
 import { apiRequest } from './client';
 
@@ -65,4 +69,25 @@ export const profileApi = {
 
   approveCaregiver: (id: string, body: { status: CaregiverStatus; reason?: string }) =>
     apiRequest<CaregiverProfile>(`/caregivers/${id}/approval`, { method: 'PATCH', body }),
+
+  verifyCaregiverCertificates: (id: string) =>
+    apiRequest<VerifyCertificatesResponse>(`/caregivers/${id}/verify-certificates`, {
+      method: 'POST',
+    }),
+
+  getCaregiverCertificateVerifications: (id: string) =>
+    apiRequest<{ caregiverId: string; items: CertificateVerification[] }>(
+      `/caregivers/${id}/certificate-verifications`,
+    ),
+
+  ocrCertificate: (image: string) =>
+    apiRequest<CertOcrResult>('/caregivers/ocr-certificate', {
+      method: 'POST',
+      body: { image },
+    }),
+
+  getCertificatePortalDetail: (caregiverId: string, verificationId: string) =>
+    apiRequest<CertPortalLiveDetail>(
+      `/caregivers/${caregiverId}/certificate-verifications/${verificationId}/portal-detail`,
+    ),
 };
