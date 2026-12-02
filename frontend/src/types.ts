@@ -1,6 +1,45 @@
 export type Role = 'CUSTOMER' | 'CAREGIVER' | 'ADMIN';
 export type Specialty = 'DOCTOR' | 'NURSE' | 'THERAPIST' | 'CAREGIVER';
 export type CaregiverStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'PAUSED' | 'SUSPENDED';
+export type EkycStatus = 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+
+export interface EkycVerification {
+  id: string | null;
+  userId: string;
+  idNumber: string | null;
+  fullName: string | null;
+  dateOfBirth: string | null;
+  address: string | null;
+  issueDate: string | null;
+  issuePlace: string | null;
+  livenessChallenges: string[];
+  provider: string | null;
+  livenessScore: number | null;
+  faceMatchScore: number | null;
+  status: EkycStatus;
+  failureReason: string | null;
+  reviewReason: string | null;
+  verifiedAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface CccdOcrResult {
+  idNumber: string | null;
+  fullName: string | null;
+  dateOfBirth: string | null;
+  address: string | null;
+  issueDate: string | null;
+  issuePlace: string | null;
+  ocrSource: 'qr' | 'ocr' | 'qr+ocr' | 'partial';
+  warnings: string[];
+}
+
+export interface AdminEkycVerification extends EkycVerification {
+  frontImage: string;
+  backImage: string;
+  selfieImage: string;
+  ocrSnapshot: CccdOcrResult | null;
+}
 
 export interface PaginatedResult<T> {
   items: T[];

@@ -9,6 +9,8 @@ const STATUS_MAP: Record<string, { label: string; tone: StatusTone }> = {
   REJECTED: { label: 'Từ chối', tone: 'err' },
   PAUSED: { label: 'Tạm ngưng', tone: 'muted' },
   SUSPENDED: { label: 'Đình chỉ', tone: 'err' },
+  UNVERIFIED: { label: 'Chưa xác minh', tone: 'muted' },
+  VERIFIED: { label: 'Đã xác minh eKYC', tone: 'ok' },
 };
 
 const DOT_COLOR: Record<StatusTone, string> = {

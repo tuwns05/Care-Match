@@ -56,3 +56,6 @@ create_service_db "${BOOKING_DB_NAME:-booking_db}" "${BOOKING_DB_USER:-booking_r
 
 # 8. Care Record Service
 create_service_db "${CARE_RECORD_DB_NAME:-care_record_db}" "${CARE_RECORD_DB_USER:-care_record_role}" "${CARE_RECORD_DB_PASSWORD:-care_record_example_password}"
+
+# 9. eKYC Service
+create_service_db "${EKYC_DB_NAME:-ekyc_db}" "${EKYC_DB_USER:-ekyc_role}" "${EKYC_DB_PASSWORD:-ekyc_example_password}"

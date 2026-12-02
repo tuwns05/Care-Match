@@ -3,7 +3,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { firstValueFrom } from 'rxjs';
 import { AppException } from '@app/common';
-import { API_PREFIX, REQUEST_ID_HEADER } from '@app/contracts';
+import { API_PREFIX, REQUEST_ID_HEADER, SERVICE_NAMES } from '@app/contracts';
 import { resolveDownstreamRoute } from './route-table';
 
 @Injectable()
@@ -63,7 +63,7 @@ export class ProxyService {
           url: targetUrl,
           headers: forwardHeaders,
           data: ['GET', 'HEAD'].includes(req.method.toUpperCase()) ? undefined : req.body,
-          timeout: 8000,
+          timeout: matched.entry.service === SERVICE_NAMES.EKYC ? 30000 : 8000,
           validateStatus: () => true,
         }),
       );

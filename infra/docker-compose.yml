@@ -31,6 +31,9 @@ services:
       CARE_RECORD_DB_NAME: ${CARE_RECORD_DB_NAME:-care_record_db}
       CARE_RECORD_DB_USER: ${CARE_RECORD_DB_USER:-care_record_role}
       CARE_RECORD_DB_PASSWORD: ${CARE_RECORD_DB_PASSWORD:-care_record_example_password}
+      EKYC_DB_NAME: ${EKYC_DB_NAME:-ekyc_db}
+      EKYC_DB_USER: ${EKYC_DB_USER:-ekyc_role}
+      EKYC_DB_PASSWORD: ${EKYC_DB_PASSWORD:-ekyc_example_password}
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -111,6 +114,7 @@ services:
       NOTIFICATION_SERVICE_URL: http://notification-service:3006
       BOOKING_PROCESS_SERVICE_URL: http://booking-process-service:3007
       CARE_RECORD_SERVICE_URL: http://care-record-service:3008
+      EKYC_SERVICE_URL: http://ekyc-service:3009
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
     ports:
       - "3000:3000"
@@ -306,6 +310,32 @@ services:
       CARE_RECORD_DB_NAME: ${CARE_RECORD_DB_NAME:-care_record_db}
       CARE_RECORD_DB_USER: ${CARE_RECORD_DB_USER:-care_record_role}
       CARE_RECORD_DB_PASSWORD: ${CARE_RECORD_DB_PASSWORD:-care_record_example_password}
+      EKYC_DB_NAME: ${EKYC_DB_NAME:-ekyc_db}
+      EKYC_DB_USER: ${EKYC_DB_USER:-ekyc_role}
+      EKYC_DB_PASSWORD: ${EKYC_DB_PASSWORD:-ekyc_example_password}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - care_internal_net
+
+  ekyc-service:
+    profiles: ["full"]
+    build:
+      context: ..
+      dockerfile: apps/ekyc-service/Dockerfile
+      target: dev
+    container_name: care_platform_ekyc_service
+    environment:
+      EKYC_SERVICE_PORT: 3009
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      EKYC_DB_NAME: ${EKYC_DB_NAME:-ekyc_db}
+      EKYC_DB_USER: ${EKYC_DB_USER:-ekyc_role}
+      EKYC_DB_PASSWORD: ${EKYC_DB_PASSWORD:-ekyc_example_password}
+      EKYC_PROVIDER: ${EKYC_PROVIDER:-local}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
     depends_on:
