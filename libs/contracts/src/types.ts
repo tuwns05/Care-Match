@@ -45,3 +45,23 @@ export interface JwtUserPayload {
   iat?: number;
   exp?: number;
 }
+
+export interface CaregiverCertificateItem {
+  certCode: string;
+  certNumber?: string;
+  issuingAuthority?: string;
+  expiryDate?: string;
+  certImage?: string;
+  [key: string]: unknown;
+}
+
+export interface CertMatchedData {
+  fullName: string;
+  certNumber: string;
+  issueDate: string | null;
+  professionalTitle: string | null;
+  practiceScope: string | null;
+  issuingAuthority: string | null;
+  practiceStatus: string | null;
+  detailId?: string | null;
+}
