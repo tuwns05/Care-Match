@@ -63,7 +63,11 @@ export class ProxyService {
           url: targetUrl,
           headers: forwardHeaders,
           data: ['GET', 'HEAD'].includes(req.method.toUpperCase()) ? undefined : req.body,
-          timeout: matched.entry.service === SERVICE_NAMES.EKYC ? 30000 : 8000,
+          timeout:
+            matched.entry.service === SERVICE_NAMES.EKYC ||
+            matched.targetPath.includes('/ocr-certificate')
+              ? 30000
+              : 8000,
           validateStatus: () => true,
         }),
       );
