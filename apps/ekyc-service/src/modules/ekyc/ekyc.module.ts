@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { EkycVerificationEntity } from './entities/ekyc-verification.entity';
+import { EkycInternalController } from './ekyc-internal.controller';
 import { EkycController } from './ekyc.controller';
 import { EkycService } from './ekyc.service';
 import { CccdOcrService } from './providers/cccd-ocr.service';
@@ -10,7 +11,7 @@ import { LocalEkycProvider } from './providers/local-ekyc.provider';
 
 @Module({
   imports: [TypeOrmModule.forFeature([EkycVerificationEntity])],
-  controllers: [EkycController],
+  controllers: [EkycController, EkycInternalController],
   providers: [
     EkycService,
     CccdOcrService,
