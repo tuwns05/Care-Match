@@ -1,15 +1,16 @@
 import { ArrowUp, ArrowUpRight, Mail, MapPin, Phone, ShieldAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../contexts/AuthContext';
 import { BrandMark } from './BrandMark';
 
 const WATERMARK_LETTERS = 'Health Care'.split('');
 
 const EXPLORE_LINKS = [
-  { to: '/', label: 'Trang chủ' },
-  { to: '/booking', label: 'Đặt lịch chăm sóc' },
-  { to: '/caregivers', label: 'Đội ngũ điều dưỡng' },
-  { to: '/patients', label: 'Hồ sơ chăm sóc' },
+  { href: '/#quy-trinh', label: 'Quy trình chăm sóc' },
+  { href: '/#dich-vu', label: 'Dịch vụ tiêu biểu' },
+  { href: '/#an-toan', label: 'Tiêu chuẩn an toàn' },
+  { href: '/#doi-ngu', label: 'Đội ngũ điều dưỡng' },
 ];
 
 const ACCOUNT_LINKS = [
@@ -19,6 +20,7 @@ const ACCOUNT_LINKS = [
 ];
 
 export function SiteFooter() {
+  const { user } = useAuth();
   const footerRef = useRef<HTMLElement | null>(null);
   const [visible, setVisible] = useState(false);
 
@@ -47,7 +49,9 @@ export function SiteFooter() {
   return (
     <footer
       ref={footerRef}
-      className="relative overflow-hidden border-t border-hairline bg-surface pb-16 md:pb-0"
+      className={`relative overflow-hidden border-t border-hairline bg-surface md:pb-0 ${
+        user ? 'pb-16' : 'pb-0'
+      }`}
     >
       <div className="relative z-10 mx-auto max-w-[1280px] px-4 pt-12 pb-6 sm:px-6 md:pt-16 lg:px-8">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-12">
@@ -87,8 +91,8 @@ export function SiteFooter() {
             <ul className="space-y-2.5 text-[14px] text-ink-secondary">
               {EXPLORE_LINKS.map((item) => (
                 <li key={item.label}>
-                  <Link
-                    to={item.to}
+                  <a
+                    href={item.href}
                     className="footer-link group transition-colors duration-150 hover:text-accent-ink"
                   >
                     <span>{item.label}</span>
@@ -97,7 +101,7 @@ export function SiteFooter() {
                       strokeWidth={1.5}
                       className="opacity-0 -translate-x-1 transition-[opacity,transform] duration-150 ease-standard group-hover:opacity-100 group-hover:translate-x-0"
                     />
-                  </Link>
+                  </a>
                 </li>
               ))}
             </ul>

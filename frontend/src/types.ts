@@ -109,3 +109,9 @@ export const UNIT_TYPE_LABELS: Record<string, string> = {
 export function formatVnd(amount: number): string {
   return `${new Intl.NumberFormat('vi-VN').format(amount)} đ`;
 }
+
+export function getRoleHomePath(role: Role): string {
+  if (role === 'ADMIN') return '/admin/caregivers';
+  if (role === 'CAREGIVER') return '/caregiver/profile';
+  return '/booking';
+}

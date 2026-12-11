@@ -29,9 +29,30 @@ export default function App() {
 
           <Route element={<AppShell />}>
             <Route path="/" element={<HomePage />} />
-            <Route path="/booking" element={<BookingPage />} />
-            <Route path="/services/:id" element={<ServiceDetailPage />} />
-            <Route path="/caregivers" element={<CaregiversPage />} />
+            <Route
+              path="/booking"
+              element={
+                <ProtectedRoute roles={['CUSTOMER']}>
+                  <BookingPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/services/:id"
+              element={
+                <ProtectedRoute roles={['CUSTOMER']}>
+                  <ServiceDetailPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/caregivers"
+              element={
+                <ProtectedRoute roles={['CUSTOMER']}>
+                  <CaregiversPage />
+                </ProtectedRoute>
+              }
+            />
 
             <Route
               path="/account"

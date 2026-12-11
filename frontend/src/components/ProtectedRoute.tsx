@@ -1,6 +1,6 @@
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import type { Role } from '../types';
+import { getRoleHomePath, type Role } from '../types';
 
 export function ProtectedRoute({
   children,
@@ -10,7 +10,6 @@ export function ProtectedRoute({
   roles?: Role[];
 }) {
   const { user, loading } = useAuth();
-  const location = useLocation();
 
   if (loading) {
     return (
@@ -21,11 +20,11 @@ export function ProtectedRoute({
   }
 
   if (!user) {
-    return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+    return <Navigate to="/login" replace />;
   }
 
   if (roles && !roles.includes(user.role)) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={getRoleHomePath(user.role)} replace />;
   }
 
   return <>{children}</>;

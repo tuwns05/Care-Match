@@ -3,6 +3,7 @@ import {
   CalendarCheck2,
   ChevronDown,
   ClipboardList,
+  Clock,
   HeartPulse,
   Lock,
   ShieldCheck,
@@ -14,6 +15,7 @@ import { Link } from 'react-router-dom';
 import { catalogApi } from '../api/catalog.api';
 import { profileApi } from '../api/profile.api';
 import { CodeTag } from '../components/CodeTag';
+import { BrandMark } from '../components/BrandMark';
 import { LazyVideo } from '../components/LazyVideo';
 import { StatusDot } from '../components/StatusDot';
 import { useAuth } from '../contexts/AuthContext';
@@ -116,18 +118,14 @@ export function HomePage() {
     };
   }, []);
 
-  const primaryCta = user
-    ? user.role === 'CUSTOMER'
-      ? { to: '/booking', label: 'Đặt lịch chăm sóc' }
-      : user.role === 'CAREGIVER'
-        ? { to: '/caregiver/profile', label: 'Mở hồ sơ hành nghề' }
-        : { to: '/admin/caregivers', label: 'Mở bảng quản trị' }
-    : { to: '/booking', label: 'Đặt lịch chăm sóc' };
-
   return (
     <div className="w-full">
-      {/* FULL-VIEWPORT HERO: occupies 100% initial screen under the top menu bar */}
-      <section className="relative flex min-h-[100svh] w-full flex-col justify-between overflow-hidden bg-page pt-16">
+      {/* FULL-VIEWPORT HERO: occupies 100% initial screen */}
+      <section
+        className={`relative flex min-h-[100svh] w-full flex-col justify-between overflow-hidden bg-page ${
+          user ? 'pt-16' : 'pt-6 lg:pt-0'
+        }`}
+      >
         {/* Desktop full-bleed pure-white doctor video positioned left-center so doctor gestures toward slogan on right */}
         <div
           aria-hidden="true"
@@ -164,6 +162,15 @@ export function HomePage() {
 
           <div className="grid items-center lg:grid-cols-12">
             <div className="space-y-5 pb-4 text-center lg:col-span-6 lg:col-start-7 lg:pb-0 lg:text-left">
+              {!user && (
+                <div
+                  className="animate-stagger flex justify-center lg:justify-start"
+                  style={{ '--stagger-delay': '0ms' } as React.CSSProperties}
+                >
+                  <BrandMark size="lg" />
+                </div>
+              )}
+
               <div
                 className="animate-stagger inline-flex items-center gap-2 rounded-[6px] border border-accent-border bg-accent-soft px-3 py-1 text-[13px] text-accent-ink"
                 style={{ '--stagger-delay': '40ms' } as React.CSSProperties}
@@ -191,30 +198,54 @@ export function HomePage() {
                 className="animate-stagger flex flex-wrap items-center justify-center gap-3 pt-2 lg:justify-start"
                 style={{ '--stagger-delay': '220ms' } as React.CSSProperties}
               >
-                <Link
-                  to={primaryCta.to}
-                  className="group inline-flex h-12 items-center gap-2 rounded-[10px] bg-accent px-5 text-[15px] font-medium text-white transition-[background-color,transform] duration-150 ease-standard hover:bg-accent-hover active:scale-[0.98]"
-                >
-                  <span>{primaryCta.label}</span>
-                  <ArrowRight
-                    size={16}
-                    strokeWidth={1.5}
-                    className="transition-transform duration-150 ease-standard group-hover:translate-x-0.5"
-                  />
-                </Link>
-                <a
-                  href="#noi-dung"
-                  className="inline-flex h-12 items-center rounded-[10px] border border-hairline-strong bg-surface px-5 text-[15px] font-medium text-ink transition-colors duration-150 ease-standard hover:bg-surface-raised"
-                >
-                  Xem dịch vụ
-                </a>
+                {user ? (
+                  <>
+                    <a
+                      href="#dich-vu"
+                      className="group inline-flex h-12 items-center gap-2 rounded-[10px] bg-accent px-5 text-[15px] font-medium text-white transition-[background-color,transform] duration-150 ease-standard hover:bg-accent-hover active:scale-[0.98]"
+                    >
+                      <span>Khám phá dịch vụ</span>
+                      <ArrowRight
+                        size={16}
+                        strokeWidth={1.5}
+                        className="transition-transform duration-150 ease-standard group-hover:translate-x-0.5"
+                      />
+                    </a>
+                    <a
+                      href="#quy-trinh"
+                      className="inline-flex h-12 items-center rounded-[10px] border border-hairline-strong bg-surface px-5 text-[15px] font-medium text-ink transition-colors duration-150 ease-standard hover:bg-surface-raised"
+                    >
+                      Quy trình chăm sóc
+                    </a>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      to="/login"
+                      className="group inline-flex h-12 items-center gap-2 rounded-[10px] bg-accent px-6 text-[15px] font-medium text-white transition-[background-color,transform] duration-150 ease-standard hover:bg-accent-hover active:scale-[0.98]"
+                    >
+                      <span>Đăng nhập</span>
+                      <ArrowRight
+                        size={16}
+                        strokeWidth={1.5}
+                        className="transition-transform duration-150 ease-standard group-hover:translate-x-0.5"
+                      />
+                    </Link>
+                    <Link
+                      to="/register"
+                      className="inline-flex h-12 items-center rounded-[10px] border border-hairline-strong bg-surface px-6 text-[15px] font-medium text-ink transition-colors duration-150 ease-standard hover:bg-surface-raised"
+                    >
+                      Đăng ký
+                    </Link>
+                  </>
+                )}
               </div>
             </div>
           </div>
         </div>
 
         {/* Quiet scroll cue at bottom of full-screen hero */}
-        <div className="relative z-10 flex justify-center pb-20 pt-2 md:pb-6">
+        <div className={`relative z-10 flex justify-center pt-2 ${user ? 'pb-20 md:pb-6' : 'pb-6'}`}>
           <a
             href="#noi-dung"
             className="inline-flex items-center gap-1.5 rounded-[8px] px-3 py-1.5 text-[13px] text-ink-muted transition-colors duration-150 hover:text-ink"
@@ -231,7 +262,7 @@ export function HomePage() {
         className="mx-auto max-w-[1280px] space-y-16 px-4 py-14 sm:px-6 md:space-y-24 md:py-20 lg:px-8"
       >
         {/* Section 1: Real clinical video (health-care.mp4) + 3-step transparent workflow */}
-        <section className="grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
+        <section id="quy-trinh" className="scroll-mt-20 grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
           <div className="lg:col-span-6">
             <LazyVideo
               src="/img/health-care.mp4"
@@ -278,29 +309,20 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* Section 2: Sample Services Showcase on HomePage (full selection lives on /booking) */}
-        <section className="space-y-6">
+        {/* Section 2: Sample Services Showcase on HomePage (informational only) */}
+        <section id="dich-vu" className="scroll-mt-20 space-y-6">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <h2 className="text-[26px] leading-[1.18] font-medium tracking-[-0.02em] text-ink md:text-[32px]">
                 Một số dịch vụ chăm sóc tiêu biểu
               </h2>
               <p className="mt-1 text-[14px] text-ink-secondary">
-                Tham khảo nhanh các gói phổ biến — xem đầy đủ danh mục và chọn lịch tại trang Đặt
-                lịch
+                Đơn giá niêm yết theo giờ, mỗi gói gắn mã chứng chỉ chuyên môn bắt buộc
               </p>
             </div>
-            <Link
-              to="/booking"
-              className="group inline-flex items-center gap-1.5 text-[14px] font-medium text-accent-ink hover:underline"
-            >
-              <span>Xem tất cả &amp; Đặt lịch</span>
-              <ArrowRight
-                size={15}
-                strokeWidth={1.5}
-                className="transition-transform duration-150 ease-standard group-hover:translate-x-0.5"
-              />
-            </Link>
+            <span className="font-mono text-[13px] tabular-nums text-ink-muted">
+              {services.length} dịch vụ hiện có
+            </span>
           </div>
 
           {error && (
@@ -326,10 +348,9 @@ export function HomePage() {
           ) : (
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {services.slice(0, 3).map((svc, idx) => (
-                <Link
+                <article
                   key={svc.id}
-                  to={`/services/${svc.id}`}
-                  className="group flex flex-col overflow-hidden rounded-[16px] border border-hairline bg-page transition-[border-color,background-color] duration-150 ease-standard hover:border-accent-border hover:bg-surface"
+                  className="flex flex-col overflow-hidden rounded-[16px] border border-hairline bg-page"
                 >
                   <div className="aspect-[16/10] w-full overflow-hidden bg-surface">
                     <img
@@ -337,7 +358,7 @@ export function HomePage() {
                       alt={svc.name}
                       loading="lazy"
                       decoding="async"
-                      className="h-full w-full object-cover transition-transform duration-300 ease-standard group-hover:scale-[1.03]"
+                      className="h-full w-full object-cover"
                     />
                   </div>
 
@@ -345,7 +366,8 @@ export function HomePage() {
                     <div className="space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <CodeTag>{svc.requiredCertCode}</CodeTag>
-                        <span className="font-mono text-[12px] tabular-nums text-ink-muted">
+                        <span className="inline-flex items-center gap-1 font-mono text-[12px] tabular-nums text-ink-muted">
+                          <Clock size={12} strokeWidth={1.5} />
                           Tối thiểu {svc.minDurationHours}h
                         </span>
                       </div>
@@ -368,24 +390,17 @@ export function HomePage() {
                           /{UNIT_TYPE_LABELS[svc.unitType] || svc.unitType}
                         </span>
                       </span>
-                      <span className="inline-flex items-center gap-1 text-[13px] font-medium text-ink-secondary transition-colors duration-150 group-hover:text-accent-ink">
-                        <span>Chi tiết</span>
-                        <ArrowRight
-                          size={15}
-                          strokeWidth={1.5}
-                          className="transition-transform duration-150 ease-standard group-hover:translate-x-0.5"
-                        />
-                      </span>
+                      <StatusDot status="APPROVED" label="Đang cung cấp" />
                     </div>
                   </div>
-                </Link>
+                </article>
               ))}
             </div>
           )}
         </section>
 
         {/* Section 3: Varied editorial photo gallery + Clinical Safety Standards */}
-        <section className="space-y-8">
+        <section id="an-toan" className="scroll-mt-20 space-y-8">
           <div className="max-w-[38rem] space-y-2">
             <h2 className="text-[26px] leading-[1.18] font-medium tracking-[-0.02em] text-ink md:text-[32px]">
               An tâm từ kiểm duyệt chứng chỉ đến từng lần đo sinh hiệu
@@ -461,24 +476,16 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* Section 4: Approved Caregivers Preview */}
+        {/* Section 4: Approved Caregivers Preview (informational only) */}
         {caregivers.length > 0 && (
-          <section className="space-y-6">
-            <div className="flex items-end justify-between gap-4">
-              <div>
-                <h2 className="text-[24px] leading-[1.2] font-medium tracking-[-0.015em] text-ink md:text-[28px]">
-                  Nhân viên đã được duyệt hồ sơ
-                </h2>
-                <p className="mt-1 text-[14px] text-ink-secondary">
-                  Hồ sơ chuyên môn công khai sau khi quản trị viên xác minh chứng chỉ
-                </p>
-              </div>
-              <Link
-                to="/caregivers"
-                className="text-[14px] font-medium text-accent-ink hover:underline"
-              >
-                Xem tất cả
-              </Link>
+          <section id="doi-ngu" className="scroll-mt-20 space-y-6">
+            <div>
+              <h2 className="text-[24px] leading-[1.2] font-medium tracking-[-0.015em] text-ink md:text-[28px]">
+                Nhân viên đã được duyệt hồ sơ
+              </h2>
+              <p className="mt-1 text-[14px] text-ink-secondary">
+                Hồ sơ chuyên môn công khai sau khi quản trị viên xác minh chứng chỉ
+              </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

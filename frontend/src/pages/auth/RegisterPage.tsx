@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
+import { getRoleHomePath } from '../../types';
 
 export function RegisterPage() {
   const { register, login } = useAuth();
@@ -30,7 +31,7 @@ export function RegisterPage() {
         password,
       });
       await login({ emailOrPhone: email.trim(), password });
-      navigate(role === 'CAREGIVER' ? '/caregiver/profile' : '/patients', { replace: true });
+      navigate(getRoleHomePath(role), { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.details.length > 0) {
         setError(err.details.map((d) => d.message).join('. '));

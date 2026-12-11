@@ -67,7 +67,7 @@ npx nest start api-gateway --watch
 npx nest start auth-service --watch
 
 # Chạy đồng thời cả 9 ứng dụng
-npm run start:all
+npm run build
 ```
 
 ---

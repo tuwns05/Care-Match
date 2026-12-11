@@ -1,14 +1,13 @@
 import { Eye, EyeOff } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../contexts/AuthContext';
+import { getRoleHomePath } from '../../types';
 
 export function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const from = (location.state as { from?: string } | null)?.from;
 
   const [emailOrPhone, setEmailOrPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -22,15 +21,7 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       const user = await login({ emailOrPhone, password });
-      if (from) {
-        navigate(from, { replace: true });
-      } else if (user.role === 'ADMIN') {
-        navigate('/admin/caregivers', { replace: true });
-      } else if (user.role === 'CAREGIVER') {
-        navigate('/caregiver/profile', { replace: true });
-      } else {
-        navigate('/patients', { replace: true });
-      }
+      navigate(getRoleHomePath(user.role), { replace: true });
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Đăng nhập không thành công');
     } finally {
