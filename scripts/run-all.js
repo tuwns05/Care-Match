@@ -11,6 +11,7 @@ const APPS = [
   'notification-service',
   'booking-process-service',
   'care-record-service',
+  'ekyc-service',
 ];
 
 const mode = process.argv[2] || 'build';

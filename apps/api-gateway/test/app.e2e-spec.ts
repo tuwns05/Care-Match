@@ -15,6 +15,7 @@ describe('API Gateway Smoke & Routing Tests', () => {
   beforeAll(async () => {
     process.env.JWT_ACCESS_SECRET = jwtSecret;
     process.env.CATALOG_SERVICE_URL = 'http://127.0.0.1:59999'; // unreachable port by default
+    process.env.EKYC_SERVICE_URL = 'http://127.0.0.1:59998';
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -88,6 +89,31 @@ describe('API Gateway Smoke & Routing Tests', () => {
       const res = await request(app.getHttpServer()).get('/api/v1/services?page=1').expect(501);
       expect(res.body.code).toBe('NOT_IMPLEMENTED');
       expect(res.body.forwardedPath).toBe('/services?page=1');
+    } finally {
+      await new Promise<void>((resolve) => mockServer.close(() => resolve()));
+    }
+  });
+
+  it('requires JWT for /api/v1/ekyc/me and forwards authenticated requests to ekyc-service', async () => {
+    await request(app.getHttpServer()).get('/api/v1/ekyc/me').expect(401);
+
+    const mockServer = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'UNVERIFIED', forwardedPath: req.url }));
+    });
+
+    await new Promise<void>((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+    const addr = mockServer.address() as { port: number };
+    process.env.EKYC_SERVICE_URL = `http://127.0.0.1:${addr.port}`;
+
+    try {
+      const token = jwtService.sign({ sub: 'cg-1', role: Role.CAREGIVER });
+      const res = await request(app.getHttpServer())
+        .get('/api/v1/ekyc/me')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(res.body.status).toBe('UNVERIFIED');
+      expect(res.body.forwardedPath).toBe('/ekyc/me');
     } finally {
       await new Promise<void>((resolve) => mockServer.close(() => resolve()));
     }

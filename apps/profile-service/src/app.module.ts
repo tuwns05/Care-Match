@@ -1,3 +1,4 @@
+import { BullModule } from '@nestjs/bullmq';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
@@ -15,10 +16,24 @@ import { buildTypeOrmModuleOptions } from '@app/database';
 import { validateProfileEnv } from './config/profile.config';
 import { CaregiversModule } from './modules/caregivers/caregivers.module';
 import { CaregiverEntity } from './modules/caregivers/entities/caregiver.entity';
+import { CertificateVerificationEntity } from './modules/caregivers/entities/certificate-verification.entity';
 import { FeedbackEntity } from './modules/feedbacks/entities/feedback.entity';
 import { FeedbacksModule } from './modules/feedbacks/feedbacks.module';
 import { PatientEntity } from './modules/patients/entities/patient.entity';
 import { PatientsModule } from './modules/patients/patients.module';
+
+function parseRedisConnection(redisUrl: string) {
+  try {
+    const parsed = new URL(redisUrl);
+    return {
+      host: parsed.hostname || '127.0.0.1',
+      port: Number(parsed.port || 6379),
+      password: parsed.password || undefined,
+    };
+  } catch {
+    return { host: '127.0.0.1', port: 6379 };
+  }
+}
 
 @Module({
   imports: [
@@ -30,16 +45,24 @@ import { PatientsModule } from './modules/patients/patients.module';
       buildTypeOrmModuleOptions(SERVICE_NAMES.PROFILE, [
         PatientEntity,
         CaregiverEntity,
+        CertificateVerificationEntity,
         FeedbackEntity,
       ]),
     ),
+    BullModule.forRoot({
+      connection: {
+        ...parseRedisConnection(process.env.REDIS_URL || 'redis://127.0.0.1:6379'),
+        lazyConnect: true,
+        maxRetriesPerRequest: null,
+      },
+    }),
     JwtModule.register({
       secret: process.env.JWT_ACCESS_SECRET || 'dev_jwt_access_secret_change_in_prod',
     }),
     HealthModule.register({
       serviceName: SERVICE_NAMES.PROFILE,
       checkDatabase: true,
-      checkRedis: false,
+      checkRedis: true,
     }),
     PatientsModule,
     CaregiversModule,

@@ -42,3 +42,22 @@ export enum MatchMode {
   FALLBACK = 'FALLBACK',
   SIMPLE = 'SIMPLE',
 }
+
+export enum EkycStatus {
+  PENDING = 'PENDING',
+  VERIFIED = 'VERIFIED',
+  REJECTED = 'REJECTED',
+}
+
+export enum CertVerificationStatus {
+  CHECKING = 'CHECKING',
+  MATCH = 'MATCH',
+  NAME_MISMATCH = 'NAME_MISMATCH',
+  NOT_FOUND = 'NOT_FOUND',
+  UNABLE_TO_CHECK = 'UNABLE_TO_CHECK',
+}
+
+export enum CertNameSource {
+  EKYC = 'EKYC',
+  AUTH = 'AUTH',
+}

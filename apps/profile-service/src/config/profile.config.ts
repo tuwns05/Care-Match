@@ -22,6 +22,29 @@ export class ProfileEnvVariables extends DatabaseEnvVariables {
   @IsOptional()
   @IsString()
   PROFILE_DB_PASSWORD: string = 'profile_example_password';
+
+  @IsOptional()
+  @IsString()
+  REDIS_URL: string = 'redis://127.0.0.1:6379';
+
+  @IsOptional()
+  @IsString()
+  EKYC_SERVICE_URL: string = 'http://127.0.0.1:3009';
+
+  @IsOptional()
+  @IsString()
+  AUTH_SERVICE_URL: string = 'http://127.0.0.1:3001';
+
+  @IsOptional()
+  @IsString()
+  CERT_VERIFIER_PROVIDER: string = 'auto';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1000)
+  @Max(60000)
+  CERT_VERIFIER_TIMEOUT_MS: number = 10000;
 }
 
 export function validateProfileEnv(config: Record<string, unknown>): ProfileEnvVariables {

@@ -9,9 +9,49 @@ import {
   IsOptional,
   IsString,
   Min,
+  ValidateNested,
 } from 'class-validator';
 import { PaginationQueryDto } from '@app/common';
 import { CaregiverStatus, Specialty } from '@app/contracts';
+
+export class CaregiverCertificateDto {
+  @ApiProperty({ example: 'CERT_ELDERLY' })
+  @IsString()
+  @IsNotEmpty()
+  certCode: string;
+
+  @ApiPropertyOptional({ example: '000001/HCM-CCHN' })
+  @IsOptional()
+  @IsString()
+  certNumber?: string;
+
+  @ApiPropertyOptional({ example: 'Sở Y tế TP. Hồ Chí Minh' })
+  @IsOptional()
+  @IsString()
+  issuingAuthority?: string;
+
+  @ApiPropertyOptional({ example: '2028-12-31' })
+  @IsOptional()
+  @IsString()
+  expiryDate?: string;
+
+  @ApiPropertyOptional({
+    description: 'Ảnh chụp chứng chỉ hành nghề dạng base64 data URL',
+  })
+  @IsOptional()
+  @IsString()
+  certImage?: string;
+}
+
+export class OcrCertificateDto {
+  @ApiProperty({
+    description: 'Ảnh chụp chứng chỉ hành nghề dạng base64 data URL (JPEG/PNG/WebP)',
+    example: 'data:image/jpeg;base64,...',
+  })
+  @IsString()
+  @IsNotEmpty()
+  image: string;
+}
 
 export class CreateCaregiverProfileDto {
   @ApiProperty({ enum: Specialty, example: Specialty.NURSE })
@@ -35,12 +75,21 @@ export class CreateCaregiverProfileDto {
   skillsDescription: string;
 
   @ApiPropertyOptional({
-    type: [Object],
-    example: [{ certCode: 'CERT_ELDERLY', expiryDate: '2028-12-31' }],
+    type: [CaregiverCertificateDto],
+    example: [
+      {
+        certCode: 'CERT_ELDERLY',
+        certNumber: '000001/HCM-CCHN',
+        issuingAuthority: 'Sở Y tế TP. Hồ Chí Minh',
+        expiryDate: '2028-12-31',
+      },
+    ],
   })
   @IsOptional()
   @IsArray()
-  certificates?: Record<string, unknown>[];
+  @ValidateNested({ each: true })
+  @Type(() => CaregiverCertificateDto)
+  certificates?: CaregiverCertificateDto[];
 
   @ApiProperty({ example: 'Quận 1, TP.HCM' })
   @IsString()

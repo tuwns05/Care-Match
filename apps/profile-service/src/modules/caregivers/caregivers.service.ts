@@ -1,8 +1,15 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, MoreThanOrEqual, Repository } from 'typeorm';
 import { AppException, createPaginatedResult } from '@app/common';
-import { CaregiverStatus, JwtUserPayload, Role } from '@app/contracts';
+import {
+  CaregiverStatus,
+  CertVerificationStatus,
+  JwtUserPayload,
+  Role,
+} from '@app/contracts';
+import { CertOcrService } from '../cert-verifier/cert-ocr.service';
+import { CertVerifierService } from '../cert-verifier/cert-verifier.service';
 import {
   ApproveCaregiverDto,
   CaregiverIndexFeedQueryDto,
@@ -11,13 +18,32 @@ import {
   UpdateCaregiverProfileDto,
 } from './dto/caregivers.dto';
 import { CaregiverEntity } from './entities/caregiver.entity';
+import { CertificateVerificationEntity } from './entities/certificate-verification.entity';
+
+export type CaregiverWithVerifications = CaregiverEntity & {
+  certificateVerifications?: CertificateVerificationEntity[];
+};
 
 @Injectable()
 export class CaregiversService {
   constructor(
     @InjectRepository(CaregiverEntity)
     private readonly caregiverRepo: Repository<CaregiverEntity>,
+    private readonly certVerifierService: CertVerifierService,
+    @Optional()
+    private readonly certOcrService?: CertOcrService,
   ) {}
+
+  async ocrCertificate(imageDataUrl: string) {
+    if (!this.certOcrService) {
+      throw new AppException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        'CERT_OCR_UNAVAILABLE',
+        'Dịch vụ quét ảnh chứng chỉ chưa sẵn sàng',
+      );
+    }
+    return this.certOcrService.extractFromImageDataUrl(imageDataUrl);
+  }
 
   async createMyProfile(userId: string, dto: CreateCaregiverProfileDto) {
     const existing = await this.caregiverRepo.findOne({ where: { userId } });
@@ -35,13 +61,19 @@ export class CaregiversService {
       department: dto.department.trim(),
       experienceYears: dto.experienceYears,
       skillsDescription: dto.skillsDescription.trim(),
-      certificates: dto.certificates || [],
+      certificates: (dto.certificates || []) as unknown as Record<string, unknown>[],
       baseAddress: dto.baseAddress.trim(),
       baseLat: dto.baseLat,
       baseLon: dto.baseLon,
       status: CaregiverStatus.PENDING,
     });
-    return this.caregiverRepo.save(caregiver);
+    const saved = await this.caregiverRepo.save(caregiver);
+
+    await this.certVerifierService.syncAndEnqueueForCaregiver(saved, {
+      onlyMissingOrChanged: true,
+    });
+
+    return saved;
   }
 
   async getMyProfile(userId: string) {
@@ -65,12 +97,22 @@ export class CaregiversService {
     if (dto.skillsDescription !== undefined) {
       caregiver.skillsDescription = dto.skillsDescription.trim();
     }
-    if (dto.certificates !== undefined) caregiver.certificates = dto.certificates;
+    if (dto.certificates !== undefined) {
+      caregiver.certificates = dto.certificates as unknown as Record<string, unknown>[];
+    }
     if (dto.baseAddress !== undefined) caregiver.baseAddress = dto.baseAddress.trim();
     if (dto.baseLat !== undefined) caregiver.baseLat = dto.baseLat;
     if (dto.baseLon !== undefined) caregiver.baseLon = dto.baseLon;
 
-    return this.caregiverRepo.save(caregiver);
+    const saved = await this.caregiverRepo.save(caregiver);
+
+    if (dto.certificates !== undefined) {
+      await this.certVerifierService.syncAndEnqueueForCaregiver(saved, {
+        onlyMissingOrChanged: true,
+      });
+    }
+
+    return saved;
   }
 
   async listCaregivers(query: ListCaregiversQueryDto, currentUser?: JwtUserPayload) {
@@ -79,7 +121,8 @@ export class CaregiversService {
       where.major = query.specialty;
     }
 
-    if (currentUser?.role === Role.ADMIN) {
+    const isAdmin = currentUser?.role === Role.ADMIN;
+    if (isAdmin) {
       if (query.status) {
         where.status = query.status;
       }
@@ -95,26 +138,132 @@ export class CaregiversService {
       skip: (page - 1) * limit,
       take: limit,
     });
-    return createPaginatedResult(items, total, page, limit);
+
+    if (!isAdmin) {
+      return createPaginatedResult(items, total, page, limit);
+    }
+
+    const verificationsMap = await this.certVerifierService.getLatestVerificationsForCaregivers(
+      items.map((item) => item.id),
+    );
+    const enriched: CaregiverWithVerifications[] = items.map((item) => ({
+      ...item,
+      certificateVerifications: verificationsMap.get(item.id) ?? [],
+    }));
+    return createPaginatedResult(enriched, total, page, limit);
   }
 
-  async getCaregiverById(id: string) {
-    const caregiver = await this.caregiverRepo.findOne({ where: { id } });
-    if (!caregiver) {
-      throw new AppException(
-        HttpStatus.NOT_FOUND,
-        'CAREGIVER_NOT_FOUND',
-        'Không tìm thấy hồ sơ nhân viên chăm sóc',
+  async getCaregiverById(
+    id: string,
+    currentUser?: JwtUserPayload,
+  ): Promise<CaregiverWithVerifications> {
+    const caregiver = await this.findCaregiverEntityOrFail(id);
+    if (currentUser?.role === Role.ADMIN) {
+      const verifications = await this.certVerifierService.getLatestVerificationsForCaregiver(
+        caregiver.id,
       );
+      return {
+        ...caregiver,
+        certificateVerifications: verifications,
+      };
     }
     return caregiver;
   }
 
-  async approveCaregiver(id: string, dto: ApproveCaregiverDto) {
-    const caregiver = await this.getCaregiverById(id);
+  async verifyCaregiverCertificates(id: string) {
+    const caregiver = await this.findCaregiverEntityOrFail(id);
+    const jobs = await this.certVerifierService.syncAndEnqueueForCaregiver(caregiver, {
+      forceRefresh: true,
+    });
+
+    const hasChecking = jobs.some((job) => job.status === CertVerificationStatus.CHECKING);
+    return {
+      caregiverId: caregiver.id,
+      status: hasChecking
+        ? CertVerificationStatus.CHECKING
+        : (jobs[0]?.status ?? null),
+      jobIds: jobs.map((job) => job.jobId),
+      jobs,
+    };
+  }
+
+  async getCaregiverCertificateVerifications(id: string) {
+    const caregiver = await this.findCaregiverEntityOrFail(id);
+    const items = await this.certVerifierService.getLatestVerificationsForCaregiver(caregiver.id);
+    return {
+      caregiverId: caregiver.id,
+      items,
+    };
+  }
+
+  async getCertificatePortalDetail(caregiverId: string, verificationId: string) {
+    await this.findCaregiverEntityOrFail(caregiverId);
+    const detail = await this.certVerifierService.getPortalLiveDetail(caregiverId, verificationId);
+    if (!detail) {
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'CERT_VERIFICATION_NOT_FOUND',
+        'Không tìm thấy bản ghi xác minh chứng chỉ',
+      );
+    }
+    return detail;
+  }
+
+  async approveCaregiver(
+    id: string,
+    dto: ApproveCaregiverDto,
+    adminUserId: string,
+  ): Promise<CaregiverWithVerifications> {
+    const caregiver = await this.findCaregiverEntityOrFail(id);
+    const verifications = await this.certVerifierService.getLatestVerificationsForCaregiver(
+      caregiver.id,
+    );
+
+    if (dto.status === CaregiverStatus.APPROVED) {
+      const verifiableCerts = this.certVerifierService.extractVerifiableCertificates(
+        caregiver.certificates,
+      );
+      const verificationByCert = new Map(
+        verifications.map((v) => [v.normalizedCertNumber, v]),
+      );
+
+      const hasUnmatchedCert = verifiableCerts.some((cert) => {
+        const latest = verificationByCert.get(cert.normalizedCertNumber);
+        return !latest || latest.status !== CertVerificationStatus.MATCH;
+      });
+
+      const trimmedReason = dto.reason?.trim() || '';
+      if (hasUnmatchedCert && !trimmedReason) {
+        throw new AppException(
+          HttpStatus.BAD_REQUEST,
+          'APPROVAL_REASON_REQUIRED',
+          'Bắt buộc nhập lý do duyệt khi hồ sơ có chứng chỉ hành nghề chưa ở trạng thái MATCH',
+        );
+      }
+    }
+
     caregiver.status = dto.status;
     caregiver.approvalReason = dto.reason?.trim() || null;
-    return this.caregiverRepo.save(caregiver);
+    caregiver.approvedBy = adminUserId;
+    caregiver.verificationSnapshot = verifications.map((v) => ({
+      verificationId: v.id,
+      certCode: v.certCode,
+      certNumber: v.certNumber,
+      sourcePortal: v.sourcePortal,
+      status: v.status,
+      expectedName: v.expectedName,
+      nameSource: v.nameSource,
+      matchedData: v.matchedData,
+      specialtyWarning: v.specialtyWarning,
+      errorMessage: v.errorMessage,
+      checkedAt: v.checkedAt ? v.checkedAt.toISOString() : null,
+    }));
+
+    const saved = await this.caregiverRepo.save(caregiver);
+    return {
+      ...saved,
+      certificateVerifications: verifications,
+    };
   }
 
   async getIndexFeed(query: CaregiverIndexFeedQueryDto) {
@@ -133,5 +282,17 @@ export class CaregiversService {
       order: { updatedAt: 'ASC' },
     });
     return { items, count: items.length };
+  }
+
+  private async findCaregiverEntityOrFail(id: string): Promise<CaregiverEntity> {
+    const caregiver = await this.caregiverRepo.findOne({ where: { id } });
+    if (!caregiver) {
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'CAREGIVER_NOT_FOUND',
+        'Không tìm thấy hồ sơ nhân viên chăm sóc',
+      );
+    }
+    return caregiver;
   }
 }

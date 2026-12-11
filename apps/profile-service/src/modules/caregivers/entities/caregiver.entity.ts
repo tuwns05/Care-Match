@@ -54,4 +54,10 @@ export class CaregiverEntity extends BaseEntity {
 
   @Column({ name: 'approval_reason', type: 'text', nullable: true })
   approvalReason: string | null;
+
+  @Column({ name: 'approved_by', type: 'uuid', nullable: true })
+  approvedBy: string | null;
+
+  @Column({ name: 'verification_snapshot', type: 'jsonb', nullable: true })
+  verificationSnapshot: Record<string, unknown>[] | null;
 }

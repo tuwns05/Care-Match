@@ -79,6 +79,14 @@ export const SERVICE_DB_MAP: Record<string, ServiceDbEnvConfig> = {
     passwordEnv: 'CARE_RECORD_DB_PASSWORD',
     defaultPassword: 'care_record_example_password',
   },
+  [SERVICE_NAMES.EKYC]: {
+    databaseEnv: 'EKYC_DB_NAME',
+    defaultDatabase: 'ekyc_db',
+    userEnv: 'EKYC_DB_USER',
+    defaultUser: 'ekyc_role',
+    passwordEnv: 'EKYC_DB_PASSWORD',
+    defaultPassword: 'ekyc_example_password',
+  },
 };
 
 export function buildDataSourceOptions(

@@ -8,4 +8,5 @@ bootstrapApp(AppModule, {
   swaggerDescription: 'Dịch vụ quản lý hồ sơ người bệnh, nhân viên chăm sóc và đánh giá/khiếu nại',
   portEnvVar: 'PROFILE_SERVICE_PORT',
   defaultPort: SERVICE_PORTS['profile-service'],
+  bodyLimit: '10mb',
 });

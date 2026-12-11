@@ -13,3 +13,4 @@ yarn-error.log*
 *.tsbuildinfo
 .agents/
 skills-lock.json
+apps/ekyc-service/.tessdata/
