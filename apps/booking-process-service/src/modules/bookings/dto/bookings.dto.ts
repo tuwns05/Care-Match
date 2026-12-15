@@ -49,6 +49,16 @@ export class CreateBookingDto {
   @IsOptional()
   @IsString()
   promotionCode?: string;
+
+  @ApiProperty({ example: 720000 })
+  @Type(() => Number)
+  @IsNumber()
+  totalAmount: number;
+
+  @ApiPropertyOptional({ example: 'WALLET', enum: ['WALLET', 'PAYOS'] })
+  @IsOptional()
+  @IsString()
+  paymentProvider?: 'WALLET' | 'PAYOS';
 }
 
 export class ListBookingsQueryDto extends PaginationQueryDto {

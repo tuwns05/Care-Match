@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Roles } from '@app/common';
+import { CurrentUser, Roles } from '@app/common';
 import { Role } from '@app/contracts';
 import { BookingsService } from './bookings.service';
 import {
@@ -20,8 +20,8 @@ export class BookingsController {
   @Roles(Role.CUSTOMER)
   @Post()
   @ApiOperation({ summary: 'Tạo đơn đặt lịch, chạy ghép cặp và bắt đầu mời nhân viên' })
-  createBooking(@Body() dto: CreateBookingDto) {
-    return this.bookingsService.createBooking(dto);
+  createBooking(@CurrentUser('sub') customerId: string, @Body() dto: CreateBookingDto) {
+    return this.bookingsService.createBooking(customerId, dto);
   }
 
   @Roles(Role.CUSTOMER, Role.CAREGIVER, Role.ADMIN)
