@@ -1,34 +1,61 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsObject, IsOptional, IsString } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsIn, IsNotEmpty, IsObject, IsOptional, IsString, IsUUID } from 'class-validator';
+import { PaginationQueryDto } from '@app/common';
+
+export const NOTIFICATION_CHANNELS = ['IN_APP', 'PUSH', 'EMAIL', 'SMS'] as const;
 
 export class SendInternalNotificationDto {
-  @ApiProperty({ example: 'user-uuid' })
-  @IsString()
-  @IsNotEmpty()
+  @ApiProperty({ description: 'UUID của người nhận thông báo (users.id)' })
+  @IsUUID()
   userId: string;
 
-  @ApiProperty({ example: 'IN_APP', enum: ['IN_APP', 'PUSH', 'EMAIL', 'SMS'] })
-  @IsString()
-  @IsNotEmpty()
-  channel: string;
+  @ApiPropertyOptional({
+    enum: NOTIFICATION_CHANNELS,
+    default: 'IN_APP',
+  })
+  @IsOptional()
+  @IsIn(NOTIFICATION_CHANNELS)
+  channel?: string;
 
-  @ApiProperty({ example: 'BOOKING_INVITE' })
+  @ApiProperty({
+    description: 'Mã loại sự kiện: BOOKING_INVITE, BOOKING_ACCEPTED, BOOKING_REJECTED, BOOKING_CANCELLED',
+  })
   @IsString()
   @IsNotEmpty()
   type: string;
 
-  @ApiProperty({ example: 'Lời mời nhận ca chăm sóc mới' })
+  @ApiPropertyOptional({
+    description: 'Tiêu đề (để trống để tự sinh theo type + payload)',
+  })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  title: string;
+  title?: string;
 
-  @ApiProperty({ example: 'Bạn có một lời mời nhận ca mới, vui lòng phản hồi trong 60 giây' })
+  @ApiPropertyOptional({
+    description: 'Nội dung (để trống để tự sinh theo type + payload)',
+  })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  body: string;
+  body?: string;
 
-  @ApiPropertyOptional({ example: { bookingId: 'booking-uuid' } })
+  @ApiPropertyOptional({
+    description: 'Dữ liệu đính kèm (bookingId, caregiver, reason, serviceName, startTime, serviceAddress...)',
+  })
   @IsOptional()
   @IsObject()
   payload?: Record<string, unknown>;
+}
+
+export class ListNotificationsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ description: 'Lọc theo trạng thái đã đọc / chưa đọc' })
+  @IsOptional()
+  @Transform(({ obj, key }) => {
+    const raw = obj?.[key];
+    if (raw === 'true' || raw === true) return true;
+    if (raw === 'false' || raw === false) return false;
+    return raw;
+  })
+  @IsBoolean()
+  isRead?: boolean;
 }
