@@ -9,7 +9,13 @@ export class WalletTransactionEntity extends BaseEntity {
 
   @Index()
   @Column({ name: 'type', type: 'varchar', length: 30 })
-  type: 'TOP_UP' | 'WITHDRAWAL' | 'PAYMENT' | 'REFUND';
+  type:
+    | 'TOP_UP'
+    | 'WITHDRAWAL'
+    | 'PAYMENT'
+    | 'REFUND'
+    | 'BOOKING_PAYOUT'
+    | 'PLATFORM_FEE';
 
   @Index()
   @Column({ name: 'status', type: 'varchar', length: 30, default: 'PENDING' })

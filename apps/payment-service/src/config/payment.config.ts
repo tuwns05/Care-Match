@@ -26,6 +26,26 @@ export class PaymentEnvVariables extends DatabaseEnvVariables {
   @IsOptional()
   @IsString()
   BOOKING_PROCESS_SERVICE_URL: string = 'http://127.0.0.1:3007';
+
+  @IsOptional()
+  @IsString()
+  PAYOS_CLIENT_ID: string = '';
+
+  @IsOptional()
+  @IsString()
+  PAYOS_API_KEY: string = '';
+
+  @IsOptional()
+  @IsString()
+  PAYOS_CHECKSUM_KEY: string = '';
+
+  @IsOptional()
+  @IsString()
+  PAYOS_API_URL: string = 'https://api-merchant.payos.vn';
+
+  @IsOptional()
+  @IsString()
+  FRONTEND_URL: string = 'http://localhost:5173';
 }
 
 export function validatePaymentEnv(config: Record<string, unknown>): PaymentEnvVariables {

@@ -260,7 +260,7 @@ export function BookingPage() {
         totalAmount,
         paymentProvider: 'WALLET',
       });
-      setBookingSuccess(`Thanh toán ví thành công. Đơn ${booking.id} đã được xác nhận.`);
+      setBookingSuccess(`Thanh toán ví thành công. Đơn ${booking.id} đang chờ nhân viên nhận lịch.`);
       setShowPaymentConfirm(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Không thể thanh toán và tạo đơn';

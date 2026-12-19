@@ -9,15 +9,18 @@ import { AdminCaregiversPage } from './pages/admin/AdminCaregiversPage';
 import { AdminEkycPage } from './pages/admin/AdminEkycPage';
 import { AdminServicesPage } from './pages/admin/AdminServicesPage';
 import { AdminUsersPage } from './pages/admin/AdminUsersPage';
+import { AdminWalletPage } from './pages/admin/AdminWalletPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { CaregiverProfilePage } from './pages/caregiver/CaregiverProfilePage';
+import { CaregiverBookingsPage } from './pages/caregiver/CaregiverBookingsPage';
 import { EkycPage } from './pages/caregiver/EkycPage';
 import { BookingPage } from './pages/BookingPage';
 import { CaregiversPage } from './pages/CaregiversPage';
 import { PatientsPage } from './pages/customer/PatientsPage';
 import { HomePage } from './pages/HomePage';
 import { ServiceDetailPage } from './pages/ServiceDetailPage';
+import { WalletPage } from './pages/WalletPage';
 
 export default function App() {
   return (
@@ -65,6 +68,14 @@ export default function App() {
               }
             />
             <Route
+              path="/wallet"
+              element={
+                <ProtectedRoute roles={['CUSTOMER', 'CAREGIVER']}>
+                  <WalletPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/patients"
               element={
                 <ProtectedRoute roles={['CUSTOMER']}>
@@ -77,6 +88,14 @@ export default function App() {
               element={
                 <ProtectedRoute roles={['CAREGIVER']}>
                   <CaregiverProfilePage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/caregiver/bookings"
+              element={
+                <ProtectedRoute roles={['CAREGIVER']}>
+                  <CaregiverBookingsPage />
                 </ProtectedRoute>
               }
             />
@@ -103,6 +122,7 @@ export default function App() {
             <Route path="ekyc" element={<AdminEkycPage />} />
             <Route path="services" element={<AdminServicesPage />} />
             <Route path="users" element={<AdminUsersPage />} />
+            <Route path="wallet" element={<AdminWalletPage />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />

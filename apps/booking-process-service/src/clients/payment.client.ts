@@ -16,4 +16,16 @@ export class PaymentClient {
       data: { bookingId, customerId, amount, provider },
     });
   }
+
+  async settleBooking(bookingId: string, caregiverId: string, amount: number) {
+    const baseUrl = (process.env.PAYMENT_SERVICE_URL || 'http://127.0.0.1:3005').replace(
+      /\/+$/,
+      '',
+    );
+    return this.httpClient.request({
+      method: 'POST',
+      url: `${baseUrl}/internal/wallet/booking-settlements`,
+      data: { bookingId, caregiverId, amount },
+    });
+  }
 }

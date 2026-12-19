@@ -190,9 +190,9 @@ export function WalletPage() {
                     </p>
                   </div>
                   <p
-                    className={`shrink-0 text-[14px] font-semibold ${tx.type === 'TOP_UP' || tx.type === 'REFUND' ? 'text-emerald-700' : 'text-ink'}`}
+                    className={`shrink-0 text-[14px] font-semibold ${['TOP_UP', 'REFUND', 'BOOKING_PAYOUT'].includes(tx.type) ? 'text-emerald-700' : 'text-ink'}`}
                   >
-                    {tx.type === 'TOP_UP' || tx.type === 'REFUND' ? '+' : '-'}
+                    {['TOP_UP', 'REFUND', 'BOOKING_PAYOUT'].includes(tx.type) ? '+' : '-'}
                     {formatVnd(tx.amount)}
                   </p>
                 </div>

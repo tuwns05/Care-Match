@@ -8,6 +8,7 @@ import { PaymentEntity } from './entities/payment.entity';
 import { PayosProvider } from './providers/payos.provider';
 import { MockProvider } from './providers/mock.provider';
 import { WalletService } from '../wallet/wallet.service';
+import { BookingSettlementDto } from '../wallet/dto/booking-settlement.dto';
 
 @Injectable()
 export class PaymentsService {
@@ -156,5 +157,9 @@ export class PaymentsService {
       status: 'REFUNDED',
       refundTxnId: (payment.providerPayload?.refund as { refundId?: string })?.refundId,
     };
+  }
+
+  settleBooking(dto: BookingSettlementDto) {
+    return this.walletService.settleBooking(dto);
   }
 }

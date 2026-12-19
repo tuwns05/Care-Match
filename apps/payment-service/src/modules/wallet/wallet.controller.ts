@@ -24,6 +24,13 @@ export class WalletController {
     return this.walletService.getMyWallet(userId, query);
   }
 
+  @Roles(Role.ADMIN)
+  @Get('admin')
+  @ApiOperation({ summary: 'Số dư và lịch sử giao dịch ví quản trị hệ thống' })
+  getAdminWallet(@Query() query: PaginationQueryDto) {
+    return this.walletService.getAdminWallet(query);
+  }
+
   @Roles(Role.CUSTOMER, Role.CAREGIVER)
   @Post('deposits')
   @ApiOperation({ summary: 'Tạo yêu cầu nạp tiền ví qua PayOS' })

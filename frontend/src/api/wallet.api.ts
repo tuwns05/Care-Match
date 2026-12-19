@@ -13,7 +13,13 @@ export interface WalletInfo {
 export interface WalletTransaction {
   id: string;
   userId: string;
-  type: 'TOP_UP' | 'WITHDRAWAL' | 'PAYMENT' | 'REFUND';
+  type:
+    | 'TOP_UP'
+    | 'WITHDRAWAL'
+    | 'PAYMENT'
+    | 'REFUND'
+    | 'BOOKING_PAYOUT'
+    | 'PLATFORM_FEE';
   status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'REJECTED' | 'CANCELLED';
   amount: number;
   balanceBefore: number | null;
@@ -59,6 +65,13 @@ export const walletApi = {
     if (params?.limit) qs.set('limit', String(params.limit));
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return apiRequest<MyWalletResponse>(`/wallet/me${suffix}`);
+  },
+  getAdmin: (params?: { page?: number; limit?: number }) => {
+    const qs = new URLSearchParams();
+    if (params?.page) qs.set('page', String(params.page));
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return apiRequest<MyWalletResponse>(`/wallet/admin${suffix}`);
   },
   createDeposit: (amount: number) =>
     apiRequest<DepositResponse>('/wallet/deposits', {

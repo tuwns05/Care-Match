@@ -14,6 +14,9 @@ import { WalletEntity } from './entities/wallet.entity';
 import { WalletTransactionEntity } from './entities/wallet-transaction.entity';
 import { PayosProvider } from '../payments/providers/payos.provider';
 import { PaymentEntity } from '../payments/entities/payment.entity';
+import { BookingSettlementDto } from './dto/booking-settlement.dto';
+
+export const PLATFORM_ADMIN_WALLET_USER_ID = '00000000-0000-0000-0000-000000000001';
 
 @Injectable()
 export class WalletService {
@@ -27,6 +30,14 @@ export class WalletService {
   ) {}
 
   async getMyWallet(userId: string, query: PaginationQueryDto) {
+    return this.getWalletSummary(userId, query);
+  }
+
+  async getAdminWallet(query: PaginationQueryDto) {
+    return this.getWalletSummary(PLATFORM_ADMIN_WALLET_USER_ID, query);
+  }
+
+  private async getWalletSummary(userId: string, query: PaginationQueryDto) {
     const wallet = await this.ensureWallet(userId);
     const skip = (query.page - 1) * query.limit;
     const [items, total] = await this.transactionRepo.findAndCount({
@@ -44,6 +55,181 @@ export class WalletService {
         query.limit,
       ),
     };
+  }
+
+  async settleBooking(dto: BookingSettlementDto) {
+    if (
+      !Number.isSafeInteger(dto.amount) ||
+      dto.amount <= 0 ||
+      dto.caregiverId === PLATFORM_ADMIN_WALLET_USER_ID
+    ) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_BOOKING_SETTLEMENT',
+        'Thông tin chia doanh thu không hợp lệ',
+      );
+    }
+
+    const { caregiverAmount, platformAmount } = calculateBookingShares(dto.amount);
+    if (caregiverAmount < 1 || platformAmount < 1) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'BOOKING_SETTLEMENT_AMOUNT_TOO_SMALL',
+        'Số tiền lịch khám quá nhỏ để chia doanh thu',
+      );
+    }
+    const payoutReference = `BOOKING-PAYOUT-${dto.bookingId}`;
+    const platformReference = `PLATFORM-FEE-${dto.bookingId}`;
+    const queryRunner = this.dataSource.createQueryRunner();
+    await queryRunner.connect();
+    await queryRunner.startTransaction();
+    try {
+      const paymentRepo = queryRunner.manager.getRepository(PaymentEntity);
+      const payment = await paymentRepo
+        .createQueryBuilder('payment')
+        .setLock('pessimistic_write')
+        .where('payment.bookingId = :bookingId', { bookingId: dto.bookingId })
+        .andWhere('payment.status = :status', { status: 'COMPLETED' })
+        .orderBy('payment.createdAt', 'DESC')
+        .getOne();
+      if (!payment) {
+        throw new AppException(
+          HttpStatus.NOT_FOUND,
+          'COMPLETED_PAYMENT_NOT_FOUND',
+          'Không tìm thấy thanh toán hoàn tất của lịch khám',
+        );
+      }
+      if (Number(payment.amount) !== dto.amount) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'BOOKING_SETTLEMENT_AMOUNT_MISMATCH',
+          'Số tiền chia doanh thu không khớp với thanh toán',
+        );
+      }
+
+      const transactionRepo = queryRunner.manager.getRepository(WalletTransactionEntity);
+      const existingPayout = await transactionRepo.findOne({
+        where: { reference: payoutReference },
+      });
+      const existingPlatformFee = await transactionRepo.findOne({
+        where: { reference: platformReference },
+      });
+      if (existingPayout || existingPlatformFee) {
+        if (
+          !existingPayout ||
+          !existingPlatformFee ||
+          existingPayout.status !== 'COMPLETED' ||
+          existingPlatformFee.status !== 'COMPLETED' ||
+          existingPayout.userId !== dto.caregiverId ||
+          Number(existingPayout.amount) !== caregiverAmount ||
+          existingPlatformFee.userId !== PLATFORM_ADMIN_WALLET_USER_ID ||
+          Number(existingPlatformFee.amount) !== platformAmount
+        ) {
+          throw new AppException(
+            HttpStatus.CONFLICT,
+            'BOOKING_SETTLEMENT_INCONSISTENT',
+            'Giao dịch chia doanh thu hiện có không nhất quán',
+          );
+        }
+        await queryRunner.commitTransaction();
+        return {
+          bookingId: dto.bookingId,
+          amount: dto.amount,
+          caregiverAmount,
+          platformAmount,
+          status: 'COMPLETED',
+          alreadyProcessed: true,
+        };
+      }
+
+      const walletRepo = queryRunner.manager.getRepository(WalletEntity);
+      const walletUserIds = [dto.caregiverId, PLATFORM_ADMIN_WALLET_USER_ID].sort();
+      await walletRepo
+        .createQueryBuilder()
+        .insert()
+        .values(
+          walletUserIds.map((userId) => ({
+            userId,
+            balance: '0',
+            currency: 'VND',
+          })),
+        )
+        .orIgnore()
+        .execute();
+      const wallets = await walletRepo
+        .createQueryBuilder('wallet')
+        .setLock('pessimistic_write')
+        .where('wallet.userId IN (:...userIds)', { userIds: walletUserIds })
+        .orderBy('wallet.userId', 'ASC')
+        .getMany();
+      const caregiverWallet = wallets.find((wallet) => wallet.userId === dto.caregiverId);
+      const platformWallet = wallets.find(
+        (wallet) => wallet.userId === PLATFORM_ADMIN_WALLET_USER_ID,
+      );
+      if (!caregiverWallet || !platformWallet) {
+        throw new AppException(
+          HttpStatus.INTERNAL_SERVER_ERROR,
+          'SETTLEMENT_WALLETS_UNAVAILABLE',
+          'Không thể khởi tạo ví nhận doanh thu',
+        );
+      }
+
+      const caregiverBalanceBefore = Number(caregiverWallet.balance);
+      const platformBalanceBefore = Number(platformWallet.balance);
+      caregiverWallet.balance = String(caregiverBalanceBefore + caregiverAmount);
+      platformWallet.balance = String(platformBalanceBefore + platformAmount);
+      await walletRepo.save([caregiverWallet, platformWallet]);
+
+      const metadata = {
+        bookingId: dto.bookingId,
+        totalAmount: dto.amount,
+        caregiverAmount,
+        platformAmount,
+        caregiverSharePercent: 85,
+        platformSharePercent: 15,
+      };
+      await transactionRepo.save([
+        transactionRepo.create({
+          userId: dto.caregiverId,
+          type: 'BOOKING_PAYOUT',
+          status: 'COMPLETED',
+          amount: String(caregiverAmount),
+          balanceBefore: String(caregiverBalanceBefore),
+          balanceAfter: caregiverWallet.balance,
+          reference: payoutReference,
+          provider: 'INTERNAL',
+          description: `Thu nhập từ lịch khám ${dto.bookingId}`,
+          metadata,
+        }),
+        transactionRepo.create({
+          userId: PLATFORM_ADMIN_WALLET_USER_ID,
+          type: 'PLATFORM_FEE',
+          status: 'COMPLETED',
+          amount: String(platformAmount),
+          balanceBefore: String(platformBalanceBefore),
+          balanceAfter: platformWallet.balance,
+          reference: platformReference,
+          provider: 'INTERNAL',
+          description: `Phí nền tảng 15% từ lịch khám ${dto.bookingId}`,
+          metadata,
+        }),
+      ]);
+
+      await queryRunner.commitTransaction();
+      return {
+        bookingId: dto.bookingId,
+        amount: dto.amount,
+        caregiverAmount,
+        platformAmount,
+        status: 'COMPLETED',
+        alreadyProcessed: false,
+      };
+    } catch (error) {
+      await queryRunner.rollbackTransaction();
+      throw error;
+    } finally {
+      await queryRunner.release();
+    }
   }
 
   async createDeposit(userId: string, dto: CreateDepositDto) {
@@ -584,10 +770,19 @@ export class WalletService {
   }
 
   private async ensureWallet(userId: string): Promise<WalletEntity> {
-    let wallet = await this.walletRepo.findOne({ where: { userId } });
+    await this.walletRepo
+      .createQueryBuilder()
+      .insert()
+      .values({ userId, balance: '0', currency: 'VND' })
+      .orIgnore()
+      .execute();
+    const wallet = await this.walletRepo.findOne({ where: { userId } });
     if (!wallet) {
-      wallet = this.walletRepo.create({ userId, balance: '0', currency: 'VND' });
-      wallet = await this.walletRepo.save(wallet);
+      throw new AppException(
+        HttpStatus.INTERNAL_SERVER_ERROR,
+        'WALLET_UNAVAILABLE',
+        'Không thể khởi tạo ví',
+      );
     }
     return wallet;
   }
@@ -621,4 +816,12 @@ export class WalletService {
       updatedAt: transaction.updatedAt,
     };
   }
+}
+
+export function calculateBookingShares(amount: number) {
+  const caregiverAmount = Math.floor(amount / 100) * 85 + Math.floor(((amount % 100) * 85) / 100);
+  return {
+    caregiverAmount,
+    platformAmount: amount - caregiverAmount,
+  };
 }

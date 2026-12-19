@@ -6,6 +6,7 @@ import {
   ShieldCheck,
   UserCircle2,
   Users,
+  WalletCards,
 } from 'lucide-react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { BrandMark } from '../components/BrandMark';
@@ -16,6 +17,7 @@ const ADMIN_LINKS = [
   { to: '/admin/ekyc', label: 'Duyệt eKYC', icon: ShieldCheck },
   { to: '/admin/services', label: 'Dịch vụ & ưu đãi', icon: Package },
   { to: '/admin/users', label: 'Tài khoản', icon: Users },
+  { to: '/admin/wallet', label: 'Ví nền tảng', icon: WalletCards },
 ];
 
 export function AdminShell() {
@@ -124,7 +126,7 @@ export function AdminShell() {
         aria-label="Điều hướng quản trị di động"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-page/95 backdrop-blur-xs pb-safe md:hidden"
       >
-        <div className="grid grid-cols-5 gap-1 px-2 pt-2">
+        <div className="grid grid-cols-6 gap-1 px-2 pt-2">
           {ADMIN_LINKS.map((item) => (
             <NavLink
               key={item.to}
