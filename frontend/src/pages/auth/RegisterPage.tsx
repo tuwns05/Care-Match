@@ -31,7 +31,7 @@ export function RegisterPage() {
         password,
       });
       await login({ emailOrPhone: email.trim(), password });
-      navigate(role === 'CAREGIVER' ? '/caregiver/ekyc' : getRoleHomePath(role), { replace: true });
+      navigate(role === 'CAREGIVER' ? '/ekyc' : getRoleHomePath(role), { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.details.length > 0) {
         setError(err.details.map((d) => d.message).join('. '));

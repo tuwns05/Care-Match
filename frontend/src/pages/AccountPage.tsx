@@ -108,16 +108,14 @@ export function AccountPage() {
             <p className="text-[13px] text-ink-secondary">
               {ekyc?.status === 'VERIFIED'
                 ? 'Đã hoàn tất xác minh danh tính'
-                : ekyc?.status === 'PENDING'
-                  ? 'Đang chờ quản trị viên duyệt'
-                  : ekyc?.status === 'REJECTED'
-                    ? ekyc.failureReason || 'Hồ sơ chưa đạt, vui lòng thực hiện lại'
-                    : 'Xác minh CCCD và khuôn mặt để nhận ca'}
+                : ekyc?.status === 'REJECTED'
+                  ? ekyc.failureReason || 'Hồ sơ chưa đạt, vui lòng thực hiện lại'
+                  : 'Xác minh CCCD và khuôn mặt để nhận ca'}
             </p>
           </div>
           {ekyc?.status !== 'VERIFIED' && (
             <Link
-              to="/caregiver/ekyc"
+              to="/ekyc"
               className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-[14px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover"
             >
               <ShieldCheck size={16} strokeWidth={1.5} />

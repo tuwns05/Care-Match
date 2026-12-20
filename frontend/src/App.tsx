@@ -7,26 +7,28 @@ import { AuthShell } from './layouts/AuthShell';
 import { CaregiverShell } from './layouts/CaregiverShell';
 import { AccountPage } from './pages/AccountPage';
 import { AdminCaregiversPage } from './pages/admin/AdminCaregiversPage';
-import { AdminEkycPage } from './pages/admin/AdminEkycPage';
 import { AdminServicesPage } from './pages/admin/AdminServicesPage';
 import { AdminUsersPage } from './pages/admin/AdminUsersPage';
 import { AdminWalletPage } from './pages/admin/AdminWalletPage';
+import { EkycPage } from './pages/auth/EkycPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { CaregiverBookingsPage } from './pages/caregiver/CaregiverBookingsPage';
 import { CaregiverProfilePage } from './pages/caregiver/CaregiverProfilePage';
-import { EkycPage } from './pages/caregiver/EkycPage';
 import { BookingPage } from './pages/BookingPage';
-import { CaregiversPage } from './pages/CaregiversPage';
 import { PatientsPage } from './pages/customer/PatientsPage';
 import { HomePage } from './pages/HomePage';
 import { ServiceDetailPage } from './pages/ServiceDetailPage';
 import { WalletPage } from './pages/WalletPage';
+import { getRoleHomePath } from './types';
 
 function HomeGate() {
   const { user, loading } = useAuth();
-  if (!loading && user?.role === 'CAREGIVER') {
-    return <Navigate to="/caregiver/bookings" replace />;
+  if (loading) {
+    return null;
+  }
+  if (user) {
+    return <Navigate to={getRoleHomePath(user.role)} replace />;
   }
   return <HomePage />;
 }
@@ -59,14 +61,6 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
-            <Route
-              path="/caregivers"
-              element={
-                <ProtectedRoute roles={['CUSTOMER']}>
-                  <CaregiversPage />
-                </ProtectedRoute>
-              }
-            />
 
             <Route
               path="/account"
@@ -92,8 +86,16 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
-            <Route path="/ekyc" element={<Navigate to="/caregiver/ekyc" replace />} />
           </Route>
+
+          <Route
+            path="/ekyc"
+            element={
+              <ProtectedRoute roles={['CAREGIVER']}>
+                <EkycPage />
+              </ProtectedRoute>
+            }
+          />
 
           <Route
             path="/caregiver"
@@ -106,7 +108,6 @@ export default function App() {
             <Route index element={<Navigate to="/caregiver/bookings" replace />} />
             <Route path="bookings" element={<CaregiverBookingsPage />} />
             <Route path="profile" element={<CaregiverProfilePage />} />
-            <Route path="ekyc" element={<EkycPage />} />
             <Route path="wallet" element={<WalletPage />} />
             <Route path="account" element={<AccountPage />} />
           </Route>
@@ -121,7 +122,6 @@ export default function App() {
           >
             <Route index element={<Navigate to="/admin/caregivers" replace />} />
             <Route path="caregivers" element={<AdminCaregiversPage />} />
-            <Route path="ekyc" element={<AdminEkycPage />} />
             <Route path="services" element={<AdminServicesPage />} />
             <Route path="users" element={<AdminUsersPage />} />
             <Route path="wallet" element={<AdminWalletPage />} />

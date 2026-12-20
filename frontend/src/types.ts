@@ -41,13 +41,6 @@ export interface CccdOcrResult {
   warnings: string[];
 }
 
-export interface AdminEkycVerification extends EkycVerification {
-  frontImage: string;
-  backImage: string;
-  selfieImage: string;
-  ocrSnapshot: CccdOcrResult | null;
-}
-
 export interface PaginatedResult<T> {
   items: T[];
   total: number;

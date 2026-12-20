@@ -3,7 +3,6 @@ import {
   CalendarClock,
   Lock,
   LogOut,
-  ShieldCheck,
   UserCircle2,
   WalletCards,
 } from 'lucide-react';
@@ -20,7 +19,6 @@ import { isMedicalSpecialty, type CaregiverProfile, type EkycStatus } from '../t
 const CAREGIVER_LINKS = [
   { to: '/caregiver/bookings', label: 'Ca rảnh & Nhận ca', icon: CalendarClock, gated: true },
   { to: '/caregiver/profile', label: 'Hồ sơ nghề', icon: BriefcaseMedical, gated: false },
-  { to: '/caregiver/ekyc', label: 'Xác minh eKYC', icon: ShieldCheck, gated: false },
   { to: '/caregiver/wallet', label: 'Thu nhập & Ví', icon: WalletCards, gated: true },
 ];
 
@@ -38,7 +36,7 @@ interface OnboardingState {
   ekycStatus: EkycStatus;
   profile: CaregiverProfile | null;
   canAccessWork: boolean;
-  nextRequiredRoute: '/caregiver/ekyc' | '/caregiver/profile' | null;
+  nextRequiredRoute: '/caregiver/profile' | null;
   badgeStatus: string;
   badgeLabel: string;
   badgeMeta: string;
@@ -50,21 +48,15 @@ function deriveOnboardingState(
   availableCount: number,
 ): OnboardingState {
   if (ekycStatus !== 'VERIFIED') {
-    const label =
-      ekycStatus === 'PENDING'
-        ? 'Chờ duyệt eKYC'
-        : ekycStatus === 'REJECTED'
-          ? 'eKYC chưa đạt'
-          : 'Cần xác minh eKYC';
     return {
       loading: false,
       ekycStatus,
       profile,
       canAccessWork: false,
-      nextRequiredRoute: '/caregiver/ekyc',
+      nextRequiredRoute: null,
       badgeStatus: ekycStatus === 'REJECTED' ? 'REJECTED' : 'PENDING',
-      badgeLabel: label,
-      badgeMeta: 'Bước 1 bắt buộc',
+      badgeLabel: ekycStatus === 'REJECTED' ? 'eKYC chưa đạt' : 'Cần xác minh eKYC',
+      badgeMeta: '',
     };
   }
 
@@ -174,8 +166,19 @@ export function CaregiverShell() {
     navigate('/login');
   };
 
+  if (state.loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-surface px-4">
+        <p className="text-[14px] text-ink-muted">Đang kiểm tra trạng thái xác minh</p>
+      </div>
+    );
+  }
+
+  if (state.ekycStatus !== 'VERIFIED') {
+    return <Navigate to="/ekyc" replace />;
+  }
+
   if (
-    !state.loading &&
     !state.canAccessWork &&
     GATED_PATHS.has(location.pathname) &&
     state.nextRequiredRoute
@@ -185,10 +188,10 @@ export function CaregiverShell() {
 
   return (
     <div className="flex min-h-screen flex-col bg-surface md:flex-row">
-      <aside className="hidden border-r border-hairline bg-page md:flex md:w-[248px] md:shrink-0 md:flex-col">
-        <div className="flex h-16 items-center justify-between border-b border-hairline px-5">
+      <aside className="hidden border-r border-hairline bg-page md:sticky md:top-0 md:flex md:h-screen md:w-[248px] md:shrink-0 md:flex-col md:overflow-y-auto">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-5">
           <Link
-            to={state.canAccessWork ? '/caregiver/bookings' : state.nextRequiredRoute || '/caregiver/ekyc'}
+            to={state.canAccessWork ? '/caregiver/bookings' : state.nextRequiredRoute || '/caregiver/profile'}
             className="inline-flex items-center"
           >
             <BrandMark />
@@ -287,7 +290,7 @@ export function CaregiverShell() {
 
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-hairline bg-page px-4 md:hidden">
         <Link
-          to={state.canAccessWork ? '/caregiver/bookings' : state.nextRequiredRoute || '/caregiver/ekyc'}
+          to={state.canAccessWork ? '/caregiver/bookings' : state.nextRequiredRoute || '/caregiver/profile'}
           className="inline-flex items-center gap-2.5"
         >
           <BrandMark />
@@ -328,7 +331,7 @@ export function CaregiverShell() {
         aria-label="Điều hướng nhân viên di động"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-page/95 pb-safe backdrop-blur-xs md:hidden"
       >
-        <div className="grid grid-cols-4 gap-1 px-2 pt-2">
+        <div className="grid grid-cols-3 gap-1 px-2 pt-2">
           {CAREGIVER_LINKS.map((item) => {
             const locked = item.gated && !state.canAccessWork;
             if (locked) {

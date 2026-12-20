@@ -334,21 +334,6 @@ export function CaregiverProfilePage() {
         </div>
       )}
 
-      {shellContext && shellContext.ekycStatus !== 'VERIFIED' && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-hairline-strong bg-surface px-4 py-3">
-          <p className="text-[14px] text-ink-secondary">
-            Bạn cần hoàn tất xác minh danh tính (eKYC) trước khi mở chức năng khai ca rảnh và nhận
-            ca
-          </p>
-          <Link
-            to="/caregiver/ekyc"
-            className="inline-flex h-9 shrink-0 items-center rounded-[8px] bg-accent px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-accent-hover"
-          >
-            Đi tới eKYC
-          </Link>
-        </div>
-      )}
-
       {profile?.status === 'APPROVED' && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-accent-border bg-accent-soft px-4 py-3">
           <p className="text-[14px] text-accent-ink">
