@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { InternalHttpModule } from '@app/http-client';
+import { ProfileClient } from '../../clients/profile.client';
 import { EmbeddingClient } from './embedding/embedding.client';
 import { CaregiverIndexerService } from './indexing/caregiver-indexer.service';
 import { IndexingProcessor } from './indexing/indexing.processor';
@@ -9,7 +11,9 @@ import { CriticalKeywordsChecker } from './safety/critical-keywords';
 import { SimpleMatching } from './simple/simple-matching';
 
 @Module({
+  imports: [InternalHttpModule],
   providers: [
+    ProfileClient,
     CriticalKeywordsChecker,
     SimpleMatching,
     QdrantClientWrapper,
@@ -22,6 +26,6 @@ import { SimpleMatching } from './simple/simple-matching';
       useExisting: SimpleMatching,
     },
   ],
-  exports: [MATCHING_PORT, SimpleMatching, QdrantMatching, CriticalKeywordsChecker],
+  exports: [MATCHING_PORT, SimpleMatching, QdrantMatching, CriticalKeywordsChecker, ProfileClient],
 })
 export class MatchingModule {}

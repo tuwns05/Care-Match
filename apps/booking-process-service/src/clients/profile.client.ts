@@ -1,11 +1,42 @@
-import { Injectable, NotImplementedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { CaregiverCertificateItem, CaregiverStatus, Specialty } from '@app/contracts';
 import { InternalHttpClient } from '@app/http-client';
+
+export interface CaregiverIndexItem {
+  id: string;
+  userId: string;
+  major: Specialty;
+  department: string;
+  experienceYears: number;
+  skillsDescription: string;
+  certificates: CaregiverCertificateItem[];
+  baseAddress: string;
+  baseLat: number;
+  baseLon: number;
+  ratingAvg: number;
+  ratingCount: number;
+  status: CaregiverStatus;
+  updatedAt?: string;
+}
+
+export interface CaregiverIndexFeedResponse {
+  items: CaregiverIndexItem[];
+  count: number;
+}
 
 @Injectable()
 export class ProfileClient {
   constructor(private readonly httpClient: InternalHttpClient) {}
 
-  async fetchCaregiverIndexFeed(_updatedSince?: string) {
-    throw new NotImplementedException();
+  private getBaseUrl(): string {
+    return (process.env.PROFILE_SERVICE_URL || 'http://127.0.0.1:3002').replace(/\/+$/, '');
+  }
+
+  async fetchCaregiverIndexFeed(updatedSince?: string): Promise<CaregiverIndexFeedResponse> {
+    return this.httpClient.request<CaregiverIndexFeedResponse>({
+      method: 'GET',
+      url: `${this.getBaseUrl()}/internal/caregivers/index-feed`,
+      params: updatedSince ? { updatedSince } : undefined,
+    });
   }
 }

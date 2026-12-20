@@ -1,18 +1,26 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import {
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsISO8601,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+} from 'class-validator';
 import { PaginationQueryDto } from '@app/common';
 import { BookingStatus } from '@app/contracts';
 
 export class CreateBookingDto {
-  @ApiProperty({ example: 'patient-uuid' })
-  @IsString()
-  @IsNotEmpty()
+  @ApiProperty({ example: '11111111-1111-4111-8111-111111111111' })
+  @IsUUID()
   patientId: string;
 
-  @ApiProperty({ example: 'service-uuid' })
-  @IsString()
-  @IsNotEmpty()
+  @ApiProperty({ example: '22222222-2222-4222-8222-222222222222' })
+  @IsUUID()
   serviceId: string;
 
   @ApiProperty({ example: 'Bệnh nhân đau khớp gối, cần hỗ trợ vận động nhẹ' })
@@ -20,14 +28,12 @@ export class CreateBookingDto {
   @IsNotEmpty()
   symptomNote: string;
 
-  @ApiProperty({ example: '2026-01-15T08:00:00.000Z' })
-  @IsString()
-  @IsNotEmpty()
+  @ApiProperty({ example: '2026-06-15T08:00:00.000Z' })
+  @IsISO8601()
   startTime: string;
 
-  @ApiProperty({ example: '2026-01-15T12:00:00.000Z' })
-  @IsString()
-  @IsNotEmpty()
+  @ApiProperty({ example: '2026-06-15T12:00:00.000Z' })
+  @IsISO8601()
   endTime: string;
 
   @ApiProperty({ example: '123 Nguyễn Huệ, Quận 1, TP.HCM' })
@@ -50,15 +56,16 @@ export class CreateBookingDto {
   @IsString()
   promotionCode?: string;
 
-  @ApiProperty({ example: 720000 })
+  @ApiPropertyOptional({ example: 720000 })
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
-  totalAmount: number;
+  totalAmount?: number;
 
-  @ApiPropertyOptional({ example: 'WALLET', enum: ['WALLET', 'PAYOS'] })
+  @ApiPropertyOptional({ example: 'WALLET', enum: ['WALLET', 'PAYOS', 'MOCK'] })
   @IsOptional()
-  @IsString()
-  paymentProvider?: 'WALLET' | 'PAYOS';
+  @IsIn(['WALLET', 'PAYOS', 'MOCK'])
+  paymentProvider?: 'WALLET' | 'PAYOS' | 'MOCK';
 }
 
 export class ListBookingsQueryDto extends PaginationQueryDto {
@@ -102,9 +109,8 @@ export class CheckInOutDto {
 
 export class InternalPaymentResultDto {
   @ApiProperty({ example: 'PAID', enum: ['PAID', 'FAILED', 'EXPIRED'] })
-  @IsString()
-  @IsNotEmpty()
-  status: string;
+  @IsIn(['PAID', 'FAILED', 'EXPIRED'])
+  status: 'PAID' | 'FAILED' | 'EXPIRED';
 
   @ApiPropertyOptional({ example: 'VNP12345678' })
   @IsOptional()
