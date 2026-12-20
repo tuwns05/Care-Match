@@ -13,10 +13,14 @@ const EXPLORE_LINKS = [
   { href: '/#doi-ngu', label: 'Đội ngũ điều dưỡng' },
 ];
 
-const ACCOUNT_LINKS = [
+const GUEST_ACCOUNT_LINKS = [
   { to: '/login', label: 'Đăng nhập' },
-  { to: '/register', label: 'Đăng ký khách hàng' },
-  { to: '/register', label: 'Đăng ký điều dưỡng' },
+  { to: '/register', label: 'Đăng ký tài khoản' },
+];
+
+const USER_ACCOUNT_LINKS = [
+  { to: '/booking', label: 'Đặt lịch chăm sóc' },
+  { to: '/account', label: 'Tài khoản cá nhân' },
 ];
 
 export function SiteFooter() {
@@ -115,7 +119,7 @@ export function SiteFooter() {
           >
             <h3 className="text-[13px] font-medium text-ink">Tài khoản</h3>
             <ul className="space-y-2.5 text-[14px] text-ink-secondary">
-              {ACCOUNT_LINKS.map((item) => (
+              {(user ? USER_ACCOUNT_LINKS : GUEST_ACCOUNT_LINKS).map((item) => (
                 <li key={item.label}>
                   <Link
                     to={item.to}
@@ -180,7 +184,7 @@ export function SiteFooter() {
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <span className="inline-flex items-center gap-2">
               <span className="h-1.5 w-1.5 rounded-full bg-status-ok" />
-              <span>Dữ liệu y tế lưu trữ cách ly nội bộ</span>
+              <span>Bảo mật thông tin y tế</span>
             </span>
             <span>Điều khoản sử dụng</span>
             <span>Chính sách bảo mật</span>

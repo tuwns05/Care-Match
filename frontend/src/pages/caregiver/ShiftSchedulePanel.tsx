@@ -1,5 +1,5 @@
 import { CalendarPlus, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ApiError } from '../../api/client';
 import {
   SCHEDULE_STATUS_LABELS,
@@ -15,18 +15,86 @@ interface ShiftPreset {
   end: string;
 }
 
+const MIN_DURATION_MINUTES = 60;
+const MAX_DURATION_MINUTES = 12 * 60;
+const MAX_ADVANCE_DAYS = 60;
+
 const SHIFT_PRESETS: ShiftPreset[] = [
   { id: 'morning', label: 'Sáng 07:30–11:30', start: '07:30', end: '11:30' },
   { id: 'afternoon', label: 'Chiều 13:30–17:30', start: '13:30', end: '17:30' },
   { id: 'evening', label: 'Tối 18:00–22:00', start: '18:00', end: '22:00' },
 ];
 
-function getTodayDateString(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
+function formatDateInput(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function getRelativeDateString(daysOffset: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + daysOffset);
+  return formatDateInput(date);
+}
+
+function isTimeInPast(dateStr: string, timeStr: string): boolean {
+  return new Date(`${dateStr}T${timeStr}:00`).getTime() <= Date.now();
+}
+
+function getInitialShiftSelection() {
+  const today = getRelativeDateString(0);
+  const nextPreset = SHIFT_PRESETS.find((preset) => !isTimeInPast(today, preset.start));
+  if (nextPreset) {
+    return { workDate: today, startClock: nextPreset.start, endClock: nextPreset.end };
+  }
+  return {
+    workDate: getRelativeDateString(1),
+    startClock: SHIFT_PRESETS[0].start,
+    endClock: SHIFT_PRESETS[0].end,
+  };
+}
+
+function validateShiftInput(
+  workDate: string,
+  startClock: string,
+  endClock: string,
+): string | null {
+  const start = new Date(`${workDate}T${startClock}:00`);
+  const end = new Date(`${workDate}T${endClock}:00`);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    return 'Khung giờ không hợp lệ';
+  }
+  const now = new Date();
+  if (start <= now) {
+    return 'Không thể khai ca rảnh trong quá khứ';
+  }
+  const maxFuture = new Date(now.getTime() + MAX_ADVANCE_DAYS * 24 * 60 * 60 * 1000);
+  if (start > maxFuture) {
+    return `Chỉ được khai ca rảnh trong vòng ${MAX_ADVANCE_DAYS} ngày tới`;
+  }
+  if (end <= start) {
+    return 'Giờ kết thúc phải sau giờ bắt đầu';
+  }
+  const durationMin = Math.round((end.getTime() - start.getTime()) / 60_000);
+  if (durationMin < MIN_DURATION_MINUTES) {
+    return 'Thời lượng mỗi ca rảnh tối thiểu 1 giờ';
+  }
+  if (durationMin > MAX_DURATION_MINUTES) {
+    return 'Thời lượng mỗi ca rảnh tối đa 12 giờ';
+  }
+  return null;
+}
+
+function formatDurationLabel(startClock: string, endClock: string, workDate: string): string | null {
+  const start = new Date(`${workDate}T${startClock}:00`);
+  const end = new Date(`${workDate}T${endClock}:00`);
+  const diffMin = Math.round((end.getTime() - start.getTime()) / 60_000);
+  if (Number.isNaN(diffMin) || diffMin <= 0) return null;
+  const hours = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  if (mins === 0) return `${hours} giờ`;
+  return `${hours} giờ ${mins} phút`;
 }
 
 function toLocalIso(dateStr: string, timeStr: string): string {
@@ -56,6 +124,10 @@ export function ShiftSchedulePanel({
 }: {
   onSchedulesChanged?: () => void;
 }) {
+  const initial = useMemo(() => getInitialShiftSelection(), []);
+  const todayStr = useMemo(() => getRelativeDateString(0), []);
+  const maxDateStr = useMemo(() => getRelativeDateString(MAX_ADVANCE_DAYS), []);
+
   const [schedules, setSchedules] = useState<CaregiverSchedule[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -63,9 +135,9 @@ export function ShiftSchedulePanel({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const [workDate, setWorkDate] = useState(getTodayDateString);
-  const [startClock, setStartClock] = useState('07:30');
-  const [endClock, setEndClock] = useState('11:30');
+  const [workDate, setWorkDate] = useState(initial.workDate);
+  const [startClock, setStartClock] = useState(initial.startClock);
+  const [endClock, setEndClock] = useState(initial.endClock);
 
   const loadSchedules = useCallback(async () => {
     try {
@@ -104,21 +176,36 @@ export function ShiftSchedulePanel({
     };
   }, []);
 
+  const handleDateChange = (nextDate: string) => {
+    setWorkDate(nextDate);
+    setError('');
+    if (isTimeInPast(nextDate, startClock)) {
+      const nextPreset = SHIFT_PRESETS.find((preset) => !isTimeInPast(nextDate, preset.start));
+      if (nextPreset) {
+        setStartClock(nextPreset.start);
+        setEndClock(nextPreset.end);
+      }
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
     setNotice('');
 
-    const startTime = toLocalIso(workDate, startClock);
-    const endTime = toLocalIso(workDate, endClock);
-    if (new Date(endTime) <= new Date(startTime)) {
-      setError('Giờ kết thúc phải sau giờ bắt đầu');
+    const validationError = validateShiftInput(workDate, startClock, endClock);
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
     setSubmitting(true);
     try {
-      await schedulesApi.create({ workDate, startTime, endTime });
+      await schedulesApi.create({
+        workDate,
+        startTime: toLocalIso(workDate, startClock),
+        endTime: toLocalIso(workDate, endClock),
+      });
       setNotice('Đã thêm ca rảnh');
       await loadSchedules();
       onSchedulesChanged?.();
@@ -146,6 +233,8 @@ export function ShiftSchedulePanel({
   };
 
   const availableCount = schedules.filter((s) => s.status === 'AVAILABLE').length;
+  const durationLabel = formatDurationLabel(startClock, endClock, workDate);
+  const liveValidationError = validateShiftInput(workDate, startClock, endClock);
 
   return (
     <aside className="space-y-4 rounded-[16px] border border-hairline bg-page p-5">
@@ -170,24 +259,29 @@ export function ShiftSchedulePanel({
             id="shift-date"
             type="date"
             required
+            min={todayStr}
+            max={maxDateStr}
             value={workDate}
-            onChange={(e) => setWorkDate(e.target.value)}
+            onChange={(e) => handleDateChange(e.target.value)}
             className="h-10 w-full rounded-[8px] border border-hairline-strong bg-surface px-3 font-mono text-[13px] tabular-nums text-ink focus:border-accent focus:bg-page"
           />
         </div>
 
         <div className="flex flex-wrap gap-1.5">
           {SHIFT_PRESETS.map((preset) => {
-            const active = startClock === preset.start && endClock === preset.end;
+            const past = isTimeInPast(workDate, preset.start);
+            const active = !past && startClock === preset.start && endClock === preset.end;
             return (
               <button
                 key={preset.id}
                 type="button"
+                disabled={past}
                 onClick={() => {
                   setStartClock(preset.start);
                   setEndClock(preset.end);
+                  setError('');
                 }}
-                className={`rounded-[8px] border px-2.5 py-1 text-[12px] font-medium transition-colors duration-150 ${
+                className={`rounded-[8px] border px-2.5 py-1 text-[12px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${
                   active
                     ? 'border-accent-border bg-accent-soft text-accent-ink'
                     : 'border-hairline bg-page text-ink-secondary hover:bg-surface hover:text-ink'
@@ -212,7 +306,10 @@ export function ShiftSchedulePanel({
               type="time"
               required
               value={startClock}
-              onChange={(e) => setStartClock(e.target.value)}
+              onChange={(e) => {
+                setStartClock(e.target.value);
+                setError('');
+              }}
               className="h-10 w-full rounded-[8px] border border-hairline-strong bg-surface px-3 font-mono text-[13px] tabular-nums text-ink focus:border-accent focus:bg-page"
             />
           </div>
@@ -225,18 +322,28 @@ export function ShiftSchedulePanel({
               type="time"
               required
               value={endClock}
-              onChange={(e) => setEndClock(e.target.value)}
+              onChange={(e) => {
+                setEndClock(e.target.value);
+                setError('');
+              }}
               className="h-10 w-full rounded-[8px] border border-hairline-strong bg-surface px-3 font-mono text-[13px] tabular-nums text-ink focus:border-accent focus:bg-page"
             />
           </div>
         </div>
 
-        {error && (
+        <div className="flex items-center justify-between gap-2 text-[12px] text-ink-muted">
+          <span>Tối thiểu 1 giờ · tối đa 12 giờ</span>
+          {durationLabel && !liveValidationError && (
+            <span className="font-mono tabular-nums text-ink-secondary">{durationLabel}</span>
+          )}
+        </div>
+
+        {(error || liveValidationError) && (
           <div className="rounded-[8px] border border-status-err/25 bg-status-err/5 px-3 py-2 text-[13px] text-status-err">
-            {error}
+            {error || liveValidationError}
           </div>
         )}
-        {notice && (
+        {notice && !error && !liveValidationError && (
           <div
             role="status"
             className="rounded-[8px] border border-accent-border bg-accent-soft px-3 py-2 text-[13px] text-accent-ink"
@@ -247,8 +354,8 @@ export function ShiftSchedulePanel({
 
         <button
           type="submit"
-          disabled={submitting}
-          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[8px] bg-accent px-4 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover disabled:opacity-60"
+          disabled={submitting || Boolean(liveValidationError)}
+          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[8px] bg-accent px-4 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
         >
           <CalendarPlus size={16} strokeWidth={1.5} />
           <span>{submitting ? 'Đang lưu' : 'Thêm ca rảnh'}</span>

@@ -11,7 +11,6 @@ export function AccountPage() {
   const { user, refreshUser } = useAuth();
   const [fullName, setFullName] = useState(user?.fullName || '');
   const [phone, setPhone] = useState(user?.phone || '');
-  const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || '');
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [profileErr, setProfileErr] = useState<string | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -49,7 +48,6 @@ export function AccountPage() {
       await authApi.updateMe({
         fullName: fullName.trim() || undefined,
         phone: phone.trim() || undefined,
-        avatarUrl: avatarUrl.trim() || undefined,
       });
       await refreshUser();
       setProfileMsg('Đã lưu thông tin cá nhân');
@@ -109,21 +107,23 @@ export function AccountPage() {
             </div>
             <p className="text-[13px] text-ink-secondary">
               {ekyc?.status === 'VERIFIED'
-                ? 'Đã hoàn tất xác minh danh tính.'
+                ? 'Đã hoàn tất xác minh danh tính'
                 : ekyc?.status === 'PENDING'
-                  ? 'Đang chờ quản trị viên duyệt.'
+                  ? 'Đang chờ quản trị viên duyệt'
                   : ekyc?.status === 'REJECTED'
                     ? ekyc.failureReason || 'Hồ sơ chưa đạt, vui lòng thực hiện lại'
-                    : 'Xác minh CCCD và khuôn mặt'}
+                    : 'Xác minh CCCD và khuôn mặt để nhận ca'}
             </p>
           </div>
-          <Link
-            to="/ekyc"
-            className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-[14px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover"
-          >
-            <ShieldCheck size={16} strokeWidth={1.5} />
-            <span>Xác minh danh tính / eKYC</span>
-          </Link>
+          {ekyc?.status !== 'VERIFIED' && (
+            <Link
+              to="/caregiver/ekyc"
+              className="inline-flex h-10 items-center gap-2 rounded-[10px] bg-accent px-4 text-[14px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover"
+            >
+              <ShieldCheck size={16} strokeWidth={1.5} />
+              <span>Xác minh danh tính</span>
+            </Link>
+          )}
         </div>
       )}
 
@@ -168,20 +168,6 @@ export function AccountPage() {
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface px-3.5 font-mono text-[15px] tabular-nums text-ink focus:border-accent focus:bg-page"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <label htmlFor="acc-avatar" className="block text-[13px] font-medium text-ink">
-              Đường dẫn ảnh đại diện
-            </label>
-            <input
-              id="acc-avatar"
-              type="url"
-              value={avatarUrl}
-              onChange={(e) => setAvatarUrl(e.target.value)}
-              placeholder="https://..."
-              className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface px-3.5 text-[14px] text-ink placeholder:text-ink-muted focus:border-accent focus:bg-page"
             />
           </div>
 

@@ -12,9 +12,10 @@ import {
   Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { ekycApi } from '../../api/ekyc.api';
 import { LIVENESS_SEQUENCE, useFaceLiveness } from '../../hooks/useFaceLiveness';
+import type { CaregiverShellContext } from '../../layouts/CaregiverShell';
 import type { CccdOcrResult, EkycVerification } from '../../types';
 
 type WizardStep = 1 | 2 | 3 | 4;
@@ -63,6 +64,7 @@ async function fileToCompressedDataUrl(file: File): Promise<string> {
 }
 
 export function EkycPage() {
+  const shellContext = useOutletContext<CaregiverShellContext | undefined>();
   const [record, setRecord] = useState<EkycVerification | null>(null);
   const [loading, setLoading] = useState(true);
   const [step, setStep] = useState<WizardStep>(1);
@@ -242,6 +244,7 @@ export function EkycPage() {
         livenessChallenges: completedGestures,
       });
       setRecord(saved);
+      shellContext?.refreshReadiness();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể gửi hồ sơ eKYC');
     } finally {
@@ -254,6 +257,17 @@ export function EkycPage() {
   }
 
   if (record?.status === 'VERIFIED') {
+    const nextTo = !shellContext?.profile
+      ? '/caregiver/profile'
+      : shellContext.canAccessWork
+        ? '/caregiver/bookings'
+        : '/caregiver/profile';
+    const nextLabel = !shellContext?.profile
+      ? 'Chọn nhóm nhân sự & danh mục'
+      : shellContext.canAccessWork
+        ? 'Vào lịch rảnh & nhận ca'
+        : 'Xem trạng thái hồ sơ y tế';
+
     return (
       <div className="animate-page-enter mx-auto flex max-w-[480px] flex-col items-center justify-center rounded-[20px] border border-emerald-200 bg-page px-6 py-14 text-center">
         <div className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
@@ -263,8 +277,15 @@ export function EkycPage() {
           Đã eKYC
         </h1>
         <Link
-          to="/account"
-          className="mt-6 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-secondary hover:text-ink"
+          to={nextTo}
+          className="mt-6 inline-flex h-10 items-center gap-2 rounded-[10px] bg-accent px-5 text-[14px] font-medium text-white transition-colors hover:bg-accent-hover"
+        >
+          <span>{nextLabel}</span>
+          <ArrowRight size={15} strokeWidth={1.5} />
+        </Link>
+        <Link
+          to="/caregiver/account"
+          className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-secondary hover:text-ink"
         >
           <ArrowLeft size={14} strokeWidth={1.5} />
           <span>Quay lại tài khoản</span>
@@ -277,7 +298,7 @@ export function EkycPage() {
     return (
       <div className="animate-page-enter mx-auto max-w-[600px] space-y-5">
         <Link
-          to="/account"
+          to="/caregiver/account"
           className="inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-secondary hover:text-ink"
         >
           <ArrowLeft size={14} strokeWidth={1.5} />
@@ -309,7 +330,7 @@ export function EkycPage() {
     <div className="animate-page-enter mx-auto max-w-[860px] space-y-5">
       <div className="space-y-1">
         <Link
-          to="/account"
+          to="/caregiver/account"
           className="inline-flex items-center gap-1.5 text-[13px] font-medium text-ink-secondary hover:text-ink"
         >
           <ArrowLeft size={14} strokeWidth={1.5} />

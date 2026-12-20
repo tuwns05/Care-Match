@@ -2,9 +2,8 @@ import { ArrowLeft, Clock, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { catalogApi } from '../api/catalog.api';
-import { CodeTag } from '../components/CodeTag';
 import { StatusDot } from '../components/StatusDot';
-import { formatVnd, UNIT_TYPE_LABELS, type CareService } from '../types';
+import { formatUserCertLabel, formatVnd, UNIT_TYPE_LABELS, type CareService } from '../types';
 
 export function ServiceDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -62,13 +61,7 @@ export function ServiceDetailPage() {
       <div className="rounded-[16px] border border-hairline bg-page p-6 sm:p-8 space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-6">
           <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <CodeTag>{service.code}</CodeTag>
-              <StatusDot
-                status={service.isActive ? 'APPROVED' : 'PAUSED'}
-                label={service.isActive ? 'Đang cung cấp' : 'Tạm ẩn'}
-              />
-            </div>
+            {!service.isActive && <StatusDot status="PAUSED" label="Tạm ngưng nhận lịch" />}
             <h1 className="text-[26px] leading-[1.2] font-medium tracking-[-0.02em] text-ink sm:text-[32px]">
               {service.name}
             </h1>
@@ -96,11 +89,11 @@ export function ServiceDetailPage() {
           <div className="rounded-[12px] border border-hairline bg-surface p-4 space-y-1.5">
             <div className="flex items-center gap-2 text-[13px] text-ink-muted">
               <ShieldCheck size={16} strokeWidth={1.5} />
-              <span>Chứng chỉ hành nghề yêu cầu</span>
+              <span>Phân loại chăm sóc</span>
             </div>
-            <div className="pt-1">
-              <CodeTag>{service.requiredCertCode}</CodeTag>
-            </div>
+            <p className="text-[15px] font-medium text-ink">
+              {formatUserCertLabel(service.requiredCertCode) || 'Chăm sóc sinh hoạt tại nhà'}
+            </p>
           </div>
 
           <div className="rounded-[12px] border border-hairline bg-surface p-4 space-y-1.5">

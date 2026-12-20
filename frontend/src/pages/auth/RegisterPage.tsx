@@ -31,7 +31,7 @@ export function RegisterPage() {
         password,
       });
       await login({ emailOrPhone: email.trim(), password });
-      navigate(getRoleHomePath(role), { replace: true });
+      navigate(role === 'CAREGIVER' ? '/caregiver/ekyc' : getRoleHomePath(role), { replace: true });
     } catch (err) {
       if (err instanceof ApiError && err.details.length > 0) {
         setError(err.details.map((d) => d.message).join('. '));
@@ -78,6 +78,13 @@ export function RegisterPage() {
           Nhân viên chăm sóc
         </button>
       </div>
+
+      {role === 'CAREGIVER' && (
+        <p className="rounded-[10px] border border-hairline bg-surface px-3.5 py-2.5 text-[13px] leading-5 text-ink-secondary">
+          Sau khi tạo tài khoản, bạn cần xác minh danh tính (eKYC). Riêng nhân viên y tế cần bổ
+          sung chứng chỉ hành nghề để duyệt
+        </p>
+      )}
 
       {error && (
         <div className="rounded-[10px] border border-status-err/25 bg-status-err/5 px-3.5 py-2.5 text-[14px] text-status-err">

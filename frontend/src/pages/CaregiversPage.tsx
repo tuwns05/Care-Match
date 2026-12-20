@@ -1,9 +1,12 @@
 import { MapPin, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { profileApi } from '../api/profile.api';
-import { CodeTag } from '../components/CodeTag';
-import { StatusDot } from '../components/StatusDot';
-import { SPECIALTY_LABELS, type CaregiverProfile, type Specialty } from '../types';
+import {
+  formatUserCertLabel,
+  SPECIALTY_LABELS,
+  type CaregiverProfile,
+  type Specialty,
+} from '../types';
 
 const SPECIALTY_FILTERS: Array<{ value: '' | Specialty; label: string }> = [
   { value: '', label: 'Tất cả' },
@@ -48,7 +51,7 @@ export function CaregiversPage() {
           Đội ngũ điều dưỡng và chăm sóc viên
         </h1>
         <p className="text-[14px] text-ink-secondary">
-          Chỉ hiển thị nhân viên đã hoàn tất xác minh chứng chỉ hành nghề
+          Đội ngũ đã xác minh danh tính và kiểm duyệt chuyên môn trước khi nhận ca
         </p>
       </div>
 
@@ -86,13 +89,23 @@ export function CaregiversPage() {
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {items.map((cg) => (
-            <article
-              key={cg.id}
-              className="flex flex-col justify-between rounded-[16px] border border-hairline bg-page p-5 space-y-4"
-            >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-3">
+          {items.map((cg) => {
+            const specialtyTags = Array.isArray(cg.certificates)
+              ? Array.from(
+                  new Set(
+                    cg.certificates
+                      .map((cert) => formatUserCertLabel(cert.certCode))
+                      .filter((label): label is string => Boolean(label)),
+                  ),
+                )
+              : [];
+
+            return (
+              <article
+                key={cg.id}
+                className="flex flex-col justify-between rounded-[16px] border border-hairline bg-page p-5 space-y-4"
+              >
+                <div className="space-y-3">
                   <div>
                     <h2 className="text-[17px] font-medium text-ink">
                       {SPECIALTY_LABELS[cg.major]} · {cg.department}
@@ -102,31 +115,39 @@ export function CaregiversPage() {
                       <span>{cg.baseAddress}</span>
                     </p>
                   </div>
-                  <StatusDot status={cg.status} />
+
+                  <p className="text-[14px] leading-[1.6] text-ink-secondary">
+                    {cg.skillsDescription}
+                  </p>
+
+                  {specialtyTags.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {specialtyTags.map((label) => (
+                        <span
+                          key={label}
+                          className="rounded-[6px] border border-hairline bg-surface px-2.5 py-0.5 text-[12px] text-ink-secondary"
+                        >
+                          {label}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
-                <p className="text-[14px] leading-[1.6] text-ink-secondary">
-                  {cg.skillsDescription}
-                </p>
-
-                {Array.isArray(cg.certificates) && cg.certificates.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {cg.certificates.map((cert, idx) => (
-                      <CodeTag key={`${cert.certCode}-${idx}`}>{cert.certCode}</CodeTag>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between border-t border-hairline pt-3 text-[13px] text-ink-secondary">
-                <span className="font-mono tabular-nums">{cg.experienceYears} năm kinh nghiệm</span>
-                <span className="inline-flex items-center gap-1 font-mono tabular-nums text-ink">
-                  <Star size={14} strokeWidth={1.5} className="text-accent" />
-                  {cg.ratingCount > 0 ? `${cg.ratingAvg.toFixed(1)} (${cg.ratingCount})` : 'Chưa có đánh giá'}
-                </span>
-              </div>
-            </article>
-          ))}
+                <div className="flex items-center justify-between border-t border-hairline pt-3 text-[13px] text-ink-secondary">
+                  <span className="font-mono tabular-nums">
+                    {cg.experienceYears} năm kinh nghiệm
+                  </span>
+                  <span className="inline-flex items-center gap-1 font-mono tabular-nums text-ink">
+                    <Star size={14} strokeWidth={1.5} className="text-accent" />
+                    {cg.ratingCount > 0
+                      ? `${cg.ratingAvg.toFixed(1)} (${cg.ratingCount})`
+                      : 'Chưa có đánh giá'}
+                  </span>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </div>
