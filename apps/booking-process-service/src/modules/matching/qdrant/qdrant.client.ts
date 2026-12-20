@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { QdrantClient } from '@qdrant/js-client-rest';
+import { Specialty } from '@app/contracts';
 
 /**
  * Non-PII payload stored alongside each caregiver vector in Qdrant.
@@ -169,7 +170,14 @@ export class QdrantClientWrapper {
     ];
 
     const requiredCert = filter.requiredCertCode?.trim().toUpperCase();
-    if (requiredCert && requiredCert !== 'NONE' && requiredCert !== 'ANY') {
+    const isGeneralCare = !requiredCert || requiredCert === 'NONE' || requiredCert === 'ANY';
+    if (isGeneralCare) {
+      must.push({ key: 'major', match: { value: Specialty.CAREGIVER } });
+    } else {
+      must.push({
+        key: 'major',
+        match: { any: [Specialty.DOCTOR, Specialty.NURSE, Specialty.THERAPIST] },
+      });
       must.push({
         should: [
           { key: 'certCodes', match: { value: requiredCert } },

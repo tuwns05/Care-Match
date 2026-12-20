@@ -240,3 +240,151 @@ describe('CaregiverIndexerService', () => {
     expect(qdrantClient.deleteCaregivers).toHaveBeenCalledWith(['cg-suspended']);
   });
 });
+
+describe('Two-group matching separation (SimpleMatching & QdrantClientWrapper)', () => {
+  it('SimpleMatching restricts NONE services to CAREGIVER and blocks cross-matching', async () => {
+    const profileClient = {
+      fetchCaregiverIndexFeed: jest.fn().mockResolvedValue({
+        count: 2,
+        items: [
+          {
+            id: 'p-caregiver',
+            userId: 'cg-general',
+            major: Specialty.CAREGIVER,
+            department: 'Chăm sóc tại nhà',
+            experienceYears: 3,
+            skillsDescription: 'Chăm sóc người già, mẹ và bé',
+            certificates: [],
+            baseAddress: 'Q1',
+            baseLat: 10.777,
+            baseLon: 106.701,
+            ratingAvg: 4.6,
+            ratingCount: 5,
+            status: CaregiverStatus.APPROVED,
+          },
+          {
+            id: 'p-nurse',
+            userId: 'cg-nurse',
+            major: Specialty.NURSE,
+            department: 'Nội khoa',
+            experienceYears: 5,
+            skillsDescription: 'Điều dưỡng tại nhà',
+            certificates: [{ certCode: 'CERT_NURSING', certNumber: '001/HCM-CCHN' }],
+            baseAddress: 'Q1',
+            baseLat: 10.777,
+            baseLon: 106.701,
+            ratingAvg: 4.9,
+            ratingCount: 12,
+            status: CaregiverStatus.APPROVED,
+          },
+        ],
+      }),
+    } as unknown as ProfileClient;
+
+    const simple = new SimpleMatching(profileClient);
+    const result = await simple.match({
+      ...sampleRequest,
+      requiredCertCode: 'NONE',
+      availableCaregiverIds: ['cg-general', 'cg-nurse'],
+    });
+
+    expect(result.candidates.map((c) => c.caregiverId)).toEqual(['cg-general']);
+  });
+
+  it('SimpleMatching blocks CAREGIVER from medical services even with matching cert code', async () => {
+    const profileClient = {
+      fetchCaregiverIndexFeed: jest.fn().mockResolvedValue({
+        count: 2,
+        items: [
+          {
+            id: 'p-caregiver',
+            userId: 'cg-general',
+            major: Specialty.CAREGIVER,
+            department: 'Chăm sóc',
+            experienceYears: 4,
+            skillsDescription: 'Chăm sóc sinh hoạt',
+            certificates: [{ certCode: 'CERT_NURSING', certNumber: 'STRAY-001' }],
+            baseAddress: 'Q1',
+            baseLat: 10.777,
+            baseLon: 106.701,
+            ratingAvg: 4.8,
+            ratingCount: 10,
+            status: CaregiverStatus.APPROVED,
+          },
+          {
+            id: 'p-nurse',
+            userId: 'cg-nurse',
+            major: Specialty.NURSE,
+            department: 'Ngoại khoa',
+            experienceYears: 5,
+            skillsDescription: 'Thay băng vô khuẩn',
+            certificates: [{ certCode: 'CERT_NURSING', certNumber: '002/HCM-CCHN' }],
+            baseAddress: 'Q1',
+            baseLat: 10.777,
+            baseLon: 106.701,
+            ratingAvg: 4.7,
+            ratingCount: 8,
+            status: CaregiverStatus.APPROVED,
+          },
+        ],
+      }),
+    } as unknown as ProfileClient;
+
+    const simple = new SimpleMatching(profileClient);
+    const result = await simple.match({
+      ...sampleRequest,
+      requiredCertCode: 'CERT_NURSING',
+      availableCaregiverIds: ['cg-general', 'cg-nurse'],
+    });
+
+    expect(result.candidates.map((c) => c.caregiverId)).toEqual(['cg-nurse']);
+  });
+
+  it('QdrantClientWrapper applies strict major filters for general vs medical services', async () => {
+    const wrapper = new QdrantClientWrapper();
+    const querySpy = jest.spyOn(wrapper.getClient(), 'query').mockResolvedValue({
+      points: [],
+    } as never);
+
+    await wrapper.searchCaregivers([0.1, 0.2], {
+      availableCaregiverIds: ['cg-1'],
+      requiredCertCode: 'NONE',
+    });
+    expect(querySpy).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        filter: {
+          must: [
+            { key: 'caregiverId', match: { any: ['cg-1'] } },
+            { key: 'major', match: { value: Specialty.CAREGIVER } },
+          ],
+        },
+      }),
+    );
+
+    await wrapper.searchCaregivers([0.1, 0.2], {
+      availableCaregiverIds: ['cg-2'],
+      requiredCertCode: 'CERT_NURSING',
+    });
+    expect(querySpy).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        filter: {
+          must: [
+            { key: 'caregiverId', match: { any: ['cg-2'] } },
+            {
+              key: 'major',
+              match: { any: [Specialty.DOCTOR, Specialty.NURSE, Specialty.THERAPIST] },
+            },
+            {
+              should: [
+                { key: 'certCodes', match: { value: 'CERT_NURSING' } },
+                { key: 'major', match: { value: 'CERT_NURSING' } },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+  });
+});

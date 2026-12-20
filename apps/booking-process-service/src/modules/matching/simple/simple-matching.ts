@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { CaregiverStatus, MatchCandidate, MatchMode, MatchResult } from '@app/contracts';
+import { CaregiverStatus, MatchCandidate, MatchMode, MatchResult, Specialty } from '@app/contracts';
 import { CaregiverIndexItem, ProfileClient } from '../../../clients/profile.client';
 import { MatchingPort, MatchRequest } from '../matching.port';
 import { computeCompositeScore, haversineDistanceKm } from '../scoring/scoring';
@@ -60,8 +60,14 @@ export class SimpleMatching implements MatchingPort {
   }
 
   private computeSpecialtyMatch(cg: CaregiverIndexItem, requiredCert?: string): number {
-    if (!requiredCert || requiredCert === 'NONE' || requiredCert === 'ANY') {
-      return 0.8;
+    const cgMajor = typeof cg.major === 'string' ? cg.major.trim().toUpperCase() : '';
+    const isGeneralCare = !requiredCert || requiredCert === 'NONE' || requiredCert === 'ANY';
+    if (isGeneralCare) {
+      return cgMajor === Specialty.CAREGIVER ? 0.8 : 0;
+    }
+
+    if (cgMajor === Specialty.CAREGIVER) {
+      return 0;
     }
 
     const certs = Array.isArray(cg.certificates) ? cg.certificates : [];
@@ -70,7 +76,7 @@ export class SimpleMatching implements MatchingPort {
     );
     if (hasExactCert) return 1.0;
 
-    if (typeof cg.major === 'string' && cg.major.trim().toUpperCase() === requiredCert) {
+    if (cgMajor === requiredCert) {
       return 0.9;
     }
 
