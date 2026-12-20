@@ -3,6 +3,19 @@ import { Type } from 'class-transformer';
 import { IsNotEmpty, IsNumber, IsObject, IsOptional, IsString, Min } from 'class-validator';
 import { PaginationQueryDto } from '@app/common';
 
+export class CreateWalletPaymentDto {
+  @ApiProperty({ example: 'booking-uuid' })
+  @IsString()
+  @IsNotEmpty()
+  bookingId: string;
+
+  @ApiProperty({ example: 450000 })
+  @Type(() => Number)
+  @IsNumber()
+  @Min(1)
+  amount: number;
+}
+
 export class CreateWithdrawalDto {
   @ApiProperty({ example: 500000 })
   @Type(() => Number)

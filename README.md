@@ -95,3 +95,7 @@ npm run test:smoke
 # Chạy toàn bộ test suite
 npm test
 ```
+
+### Luồng ví và chia doanh thu
+
+Khách hàng nạp tiền vào ví rồi thanh toán khi đặt lịch. Nhân viên nhận lịch, bắt đầu ca và hoàn tất công việc; khi hoàn tất, hệ thống ghi nhận 85% giá trị lịch vào ví nhân viên và 15% vào ví nền tảng. Giao dịch chia tiền được xử lý idempotent để không cộng trùng khi gửi lại yêu cầu. Nhân viên xem thu nhập tại `/wallet`, quản trị viên xem ví nền tảng tại `/admin/wallet`.

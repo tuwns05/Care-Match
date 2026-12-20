@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Roles } from '@app/common';
-import { Role } from '@app/contracts';
+import { CurrentUser, Roles } from '@app/common';
+import { JwtUserPayload, Role } from '@app/contracts';
 import { BookingsService } from './bookings.service';
 import {
   CancelBookingDto,
@@ -20,15 +20,15 @@ export class BookingsController {
   @Roles(Role.CUSTOMER)
   @Post()
   @ApiOperation({ summary: 'Tạo đơn đặt lịch, chạy ghép cặp và bắt đầu mời nhân viên' })
-  createBooking(@Body() dto: CreateBookingDto) {
-    return this.bookingsService.createBooking(dto);
+  createBooking(@CurrentUser('sub') customerId: string, @Body() dto: CreateBookingDto) {
+    return this.bookingsService.createBooking(customerId, dto);
   }
 
   @Roles(Role.CUSTOMER, Role.CAREGIVER, Role.ADMIN)
   @Get()
   @ApiOperation({ summary: 'Danh sách đơn đặt lịch (của mình hoặc tất cả với ADMIN)' })
-  listBookings(@Query() query: ListBookingsQueryDto) {
-    return this.bookingsService.listBookings(query);
+  listBookings(@CurrentUser() user: JwtUserPayload, @Query() query: ListBookingsQueryDto) {
+    return this.bookingsService.listBookings(user.sub, user.role, query);
   }
 
   @Roles(Role.CAREGIVER)
@@ -48,8 +48,12 @@ export class BookingsController {
   @Roles(Role.CAREGIVER)
   @Post(':id/invitation/respond')
   @ApiOperation({ summary: 'Nhân viên nhận hoặc từ chối lời mời nhận ca' })
-  respondToInvitation(@Param('id') id: string, @Body() dto: RespondInvitationDto) {
-    return this.bookingsService.respondToInvitation(id, dto);
+  respondToInvitation(
+    @CurrentUser('sub') caregiverId: string,
+    @Param('id') id: string,
+    @Body() dto: RespondInvitationDto,
+  ) {
+    return this.bookingsService.respondToInvitation(id, caregiverId, dto);
   }
 
   @Roles(Role.CUSTOMER)
@@ -69,14 +73,22 @@ export class BookingsController {
   @Roles(Role.CAREGIVER)
   @Post(':id/check-in')
   @ApiOperation({ summary: 'Nhân viên bắt đầu ca chăm sóc (check-in)' })
-  checkIn(@Param('id') id: string, @Body() dto: CheckInOutDto) {
-    return this.bookingsService.checkIn(id, dto);
+  checkIn(
+    @CurrentUser('sub') caregiverId: string,
+    @Param('id') id: string,
+    @Body() dto: CheckInOutDto,
+  ) {
+    return this.bookingsService.checkIn(id, caregiverId, dto);
   }
 
   @Roles(Role.CAREGIVER)
   @Post(':id/check-out')
   @ApiOperation({ summary: 'Nhân viên kết thúc ca chăm sóc (check-out)' })
-  checkOut(@Param('id') id: string, @Body() dto: CheckInOutDto) {
-    return this.bookingsService.checkOut(id, dto);
+  checkOut(
+    @CurrentUser('sub') caregiverId: string,
+    @Param('id') id: string,
+    @Body() dto: CheckInOutDto,
+  ) {
+    return this.bookingsService.checkOut(id, caregiverId, dto);
   }
 }

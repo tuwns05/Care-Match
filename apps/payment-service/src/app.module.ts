@@ -16,6 +16,7 @@ import { validatePaymentEnv } from './config/payment.config';
 import { PaymentEntity } from './modules/payments/entities/payment.entity';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { WalletTransactionEntity } from './modules/wallet/entities/wallet-transaction.entity';
+import { WalletEntity } from './modules/wallet/entities/wallet.entity';
 import { WalletModule } from './modules/wallet/wallet.module';
 
 @Module({
@@ -25,7 +26,7 @@ import { WalletModule } from './modules/wallet/wallet.module';
       validate: validatePaymentEnv,
     }),
     TypeOrmModule.forRoot(
-      buildTypeOrmModuleOptions(SERVICE_NAMES.PAYMENT, [PaymentEntity, WalletTransactionEntity]),
+      buildTypeOrmModuleOptions(SERVICE_NAMES.PAYMENT, [PaymentEntity, WalletEntity, WalletTransactionEntity]),
     ),
     JwtModule.register({
       secret: process.env.JWT_ACCESS_SECRET || 'dev_jwt_access_secret_change_in_prod',

@@ -1,11 +1,31 @@
-import { Injectable, NotImplementedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InternalHttpClient } from '@app/http-client';
 
 @Injectable()
 export class PaymentClient {
   constructor(private readonly httpClient: InternalHttpClient) {}
 
-  async createPayment(_bookingId: string, _customerId: string, _amount: number) {
-    throw new NotImplementedException();
+  async createPayment(bookingId: string, customerId: string, amount: number, provider = 'WALLET') {
+    const baseUrl = (process.env.PAYMENT_SERVICE_URL || 'http://127.0.0.1:3005').replace(
+      /\/+$/,
+      '',
+    );
+    return this.httpClient.request({
+      method: 'POST',
+      url: `${baseUrl}/internal/payments`,
+      data: { bookingId, customerId, amount, provider },
+    });
+  }
+
+  async settleBooking(bookingId: string, caregiverId: string, amount: number) {
+    const baseUrl = (process.env.PAYMENT_SERVICE_URL || 'http://127.0.0.1:3005').replace(
+      /\/+$/,
+      '',
+    );
+    return this.httpClient.request({
+      method: 'POST',
+      url: `${baseUrl}/internal/wallet/booking-settlements`,
+      data: { bookingId, caregiverId, amount },
+    });
   }
 }

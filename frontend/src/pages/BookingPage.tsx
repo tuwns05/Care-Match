@@ -9,11 +9,14 @@ import {
   ShieldAlert,
   Tag,
   UserCheck,
+  X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 import { catalogApi } from '../api/catalog.api';
 import { profileApi } from '../api/profile.api';
+import { bookingsApi } from '../api/bookings.api';
 import { CodeTag } from '../components/CodeTag';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -37,12 +40,17 @@ const CRITICAL_KEYWORDS = [
   'tím tái',
 ];
 
-const SERVICE_CATEGORIES: Array<{ key: string; label: string; match: (s: CareService) => boolean }> = [
+const SERVICE_CATEGORIES: Array<{
+  key: string;
+  label: string;
+  match: (s: CareService) => boolean;
+}> = [
   { key: 'ALL', label: 'Tất cả', match: () => true },
   {
     key: 'ELDERLY',
     label: 'Người cao tuổi',
-    match: (s) => s.requiredCertCode.includes('ELDERLY') || s.requiredCertCode.includes('PALLIATIVE'),
+    match: (s) =>
+      s.requiredCertCode.includes('ELDERLY') || s.requiredCertCode.includes('PALLIATIVE'),
   },
   {
     key: 'NURSING',
@@ -92,7 +100,26 @@ export function BookingPage() {
   const [promoError, setPromoError] = useState<string | null>(null);
   const [checkingPromo, setCheckingPromo] = useState(false);
 
-  const [submittedPreview, setSubmittedPreview] = useState(false);
+  const [submittingBooking, setSubmittingBooking] = useState(false);
+  const [bookingSuccess, setBookingSuccess] = useState<string | null>(null);
+  const [showPaymentConfirm, setShowPaymentConfirm] = useState(false);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!showPaymentConfirm) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !submittingBooking) {
+        setShowPaymentConfirm(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showPaymentConfirm, submittingBooking]);
 
   useEffect(() => {
     let active = true;
@@ -102,8 +129,7 @@ export function BookingPage() {
         if (!active) return;
         setServices(svcRes.items);
 
-        const defaultSvc =
-          svcRes.items.find((s) => s.id === initialServiceId) || svcRes.items[0];
+        const defaultSvc = svcRes.items.find((s) => s.id === initialServiceId) || svcRes.items[0];
         if (defaultSvc) {
           setSelectedServiceId(defaultSvc.id);
           setDurationHours(Math.max(defaultSvc.minDurationHours || 1, 2));
@@ -165,7 +191,6 @@ export function BookingPage() {
   const handleSelectService = (svc: CareService) => {
     setSelectedServiceId(svc.id);
     setDurationHours((prev) => Math.max(prev, svc.minDurationHours || 1));
-    setSubmittedPreview(false);
   };
 
   const subtotal = selectedService ? selectedService.unitPrice * durationHours : 0;
@@ -199,8 +224,50 @@ export function BookingPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (matchedCriticalKeyword || !selectedService) return;
-    setSubmittedPreview(true);
+    if (matchedCriticalKeyword || !selectedService || !selectedPatient) {
+      setError('Vui lòng chọn hồ sơ người được chăm sóc');
+      return;
+    }
+    if (!address.trim()) {
+      setError('Vui lòng nhập địa chỉ chăm sóc');
+      return;
+    }
+    setError(null);
+    setPaymentError(null);
+    setShowPaymentConfirm(true);
+  };
+
+  const confirmWalletPayment = async () => {
+    if (!selectedService || !selectedPatient) return;
+    setSubmittingBooking(true);
+    setBookingSuccess(null);
+    setError(null);
+    setPaymentError(null);
+    try {
+      const start = new Date(`${workDate}T${startHour}:00`);
+      const end = new Date(start);
+      end.setHours(end.getHours() + durationHours);
+      const booking = await bookingsApi.create({
+        patientId: selectedPatient.id,
+        serviceId: selectedService.id,
+        symptomNote,
+        startTime: start.toISOString(),
+        endTime: end.toISOString(),
+        serviceAddress: address.trim(),
+        serviceLat: 10.776889,
+        serviceLon: 106.700806,
+        promotionCode: appliedPromo?.code,
+        totalAmount,
+        paymentProvider: 'WALLET',
+      });
+      setBookingSuccess(`Thanh toán ví thành công. Đơn ${booking.id} đang chờ nhân viên nhận lịch.`);
+      setShowPaymentConfirm(false);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Không thể thanh toán và tạo đơn';
+      setPaymentError(message);
+    } finally {
+      setSubmittingBooking(false);
+    }
   };
 
   return (
@@ -371,7 +438,6 @@ export function BookingPage() {
                         type="button"
                         onClick={() => {
                           setSelectedPatientId(p.id);
-                          setSubmittedPreview(false);
                         }}
                         className={`rounded-[12px] border p-3.5 text-left transition-colors duration-150 ${
                           active
@@ -397,10 +463,7 @@ export function BookingPage() {
                   <span className="text-ink-secondary">
                     Bạn chưa có hồ sơ chăm sóc (bản thân hoặc người thân)
                   </span>
-                  <Link
-                    to="/patients"
-                    className="font-medium text-accent-ink hover:underline"
-                  >
+                  <Link to="/patients" className="font-medium text-accent-ink hover:underline">
                     Tạo hồ sơ ngay
                   </Link>
                 </div>
@@ -428,7 +491,6 @@ export function BookingPage() {
                 value={symptomNote}
                 onChange={(e) => {
                   setSymptomNote(e.target.value);
-                  setSubmittedPreview(false);
                 }}
                 placeholder="Ví dụ: Bệnh nhân sau tai biến cần hỗ trợ tập đi nhẹ, đo huyết áp và nhắc uống thuốc buổi sáng"
                 className="w-full rounded-[10px] border border-hairline-strong bg-surface p-3.5 text-[14px] leading-[1.6] text-ink placeholder:text-ink-muted focus:border-accent focus:bg-page"
@@ -444,8 +506,8 @@ export function BookingPage() {
                   </p>
                   <p className="text-[13px]">
                     Trường hợp cấp cứu khẩn cấp không phù hợp đặt lịch chăm sóc tại nhà. Vui lòng
-                    gọi ngay cấp cứu <strong className="font-mono">115</strong> hoặc đưa đến cơ sở
-                    y tế gần nhất.
+                    gọi ngay cấp cứu <strong className="font-mono">115</strong> hoặc đưa đến cơ sở y
+                    tế gần nhất.
                   </p>
                 </div>
               </div>
@@ -468,7 +530,6 @@ export function BookingPage() {
                   value={workDate}
                   onChange={(e) => {
                     setWorkDate(e.target.value);
-                    setSubmittedPreview(false);
                   }}
                   className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface px-3 font-mono text-[14px] text-ink focus:border-accent focus:bg-page"
                 />
@@ -485,7 +546,6 @@ export function BookingPage() {
                   value={startHour}
                   onChange={(e) => {
                     setStartHour(e.target.value);
-                    setSubmittedPreview(false);
                   }}
                   className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface px-3 font-mono text-[14px] text-ink focus:border-accent focus:bg-page"
                 />
@@ -504,7 +564,6 @@ export function BookingPage() {
                   value={durationHours}
                   onChange={(e) => {
                     setDurationHours(Number(e.target.value));
-                    setSubmittedPreview(false);
                   }}
                   className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface px-3 font-mono text-[15px] tabular-nums text-ink focus:border-accent focus:bg-page"
                 />
@@ -528,7 +587,6 @@ export function BookingPage() {
                   value={address}
                   onChange={(e) => {
                     setAddress(e.target.value);
-                    setSubmittedPreview(false);
                   }}
                   placeholder="Số nhà, đường, phường/xã, quận/huyện"
                   className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface pl-10 pr-3.5 text-[14px] text-ink placeholder:text-ink-muted focus:border-accent focus:bg-page"
@@ -639,10 +697,10 @@ export function BookingPage() {
 
             <button
               type="submit"
-              disabled={Boolean(matchedCriticalKeyword) || !selectedService}
+              disabled={Boolean(matchedCriticalKeyword) || !selectedService || submittingBooking}
               className="inline-flex h-12 w-full items-center justify-center rounded-[10px] bg-accent px-5 text-[15px] font-medium text-white transition-[background-color,transform] duration-150 ease-standard hover:bg-accent-hover active:scale-[0.98] disabled:opacity-50"
             >
-              Xác nhận đặt lịch
+              {submittingBooking ? 'Đang thanh toán...' : 'Thanh toán bằng ví'}
             </button>
 
             <div className="flex items-start gap-2 text-[12px] leading-[1.5] text-ink-muted">
@@ -653,24 +711,111 @@ export function BookingPage() {
               </span>
             </div>
 
-            {submittedPreview && selectedService && (
+            {bookingSuccess && (
               <div className="rounded-[12px] border border-accent-border bg-accent-soft p-4 space-y-2 text-[13px] text-accent-ink">
                 <div className="flex items-center gap-2 font-medium">
                   <CheckCircle2 size={16} strokeWidth={1.5} />
-                  <span>Đã ghi nhận thông tin đặt lịch (Chế độ xem trước)</span>
+                  <span>Thanh toán và đặt lịch thành công</span>
                 </div>
-                <p className="leading-[1.55] text-ink-secondary">
-                  Yêu cầu cho gói <strong className="text-ink">{selectedService.name}</strong> vào{' '}
-                  <span className="font-mono">{workDate}</span> lúc{' '}
-                  <span className="font-mono">{startHour}</span> ({durationHours} giờ) đã hợp lệ.
-                  Bước gửi đơn sang <span className="font-mono">booking-process-service</span> để
-                  ghép điều dưỡng sẽ hoạt động ở giai đoạn tiếp theo.
-                </p>
+                <p className="leading-[1.55] text-ink-secondary">{bookingSuccess}</p>
               </div>
             )}
           </div>
         </aside>
       </form>
+
+      {showPaymentConfirm &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-ink/50 px-4 backdrop-blur-[2px]"
+            role="presentation"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div
+              className="flex w-full justify-center"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="wallet-payment-title"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="animate-page-enter w-full max-w-[420px] rounded-[16px] border border-hairline bg-page p-5 shadow-[0_24px_80px_rgba(15,23,42,0.28)] sm:p-6">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h2 id="wallet-payment-title" className="text-[18px] font-semibold text-ink">
+                      Xác nhận thanh toán bằng ví
+                    </h2>
+                    <p className="mt-1 text-[13px] text-ink-muted">
+                      Số tiền sẽ được trừ khỏi ví sau khi bạn xác nhận.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowPaymentConfirm(false)}
+                    disabled={submittingBooking}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-ink-muted hover:bg-surface disabled:opacity-50"
+                    aria-label="Đóng"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                <div className="mt-5 space-y-3 rounded-[12px] border border-hairline bg-surface p-4 text-[13px]">
+                  <div className="flex justify-between gap-4">
+                    <span className="text-ink-secondary">Dịch vụ</span>
+                    <span className="text-right font-medium text-ink">{selectedService?.name}</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-ink-secondary">Người được chăm sóc</span>
+                    <span className="text-right text-ink">{selectedPatient?.fullName}</span>
+                  </div>
+                  <div className="flex justify-between gap-4">
+                    <span className="text-ink-secondary">Thời gian</span>
+                    <span className="text-right font-mono text-ink">
+                      {workDate} · {startHour} ({durationHours}h)
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t border-hairline pt-3">
+                    <span className="font-medium text-ink">Thanh toán</span>
+                    <span className="font-mono text-[18px] font-semibold text-accent-ink">
+                      {formatVnd(totalAmount)}
+                    </span>
+                  </div>
+                </div>
+
+                {paymentError && (
+                  <div
+                    role="alert"
+                    className="mt-4 rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-3 text-[13px] leading-[1.5] text-red-700"
+                  >
+                    {paymentError}
+                  </div>
+                )}
+
+                <div className="mt-5 grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowPaymentConfirm(false)}
+                    disabled={submittingBooking}
+                    className="h-11 rounded-[9px] border border-hairline text-[14px] font-medium text-ink hover:bg-surface disabled:opacity-50"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void confirmWalletPayment()}
+                    disabled={submittingBooking}
+                    className="h-11 rounded-[9px] bg-accent text-[14px] font-semibold text-white disabled:opacity-60"
+                  >
+                    {submittingBooking ? 'Đang xử lý...' : 'Xác nhận thanh toán'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

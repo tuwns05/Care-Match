@@ -1,10 +1,12 @@
 import {
   BriefcaseMedical,
+  CalendarCheck,
   CalendarPlus,
   HeartHandshake,
   Home,
   LayoutDashboard,
   LogOut,
+  WalletCards,
   Menu,
   UserCircle2,
   Users,
@@ -46,10 +48,15 @@ export function AppShell() {
       { to: '/booking', label: 'Đặt lịch', icon: CalendarPlus },
       { to: '/patients', label: 'Hồ sơ chăm sóc', icon: Users },
       { to: '/caregivers', label: 'Điều dưỡng', icon: HeartHandshake },
+      { to: '/wallet', label: 'Ví tiền', icon: WalletCards },
     );
   }
   if (user?.role === 'CAREGIVER') {
-    roleNavItems.push({ to: '/caregiver/profile', label: 'Hồ sơ nghề', icon: BriefcaseMedical });
+    roleNavItems.push(
+      { to: '/caregiver/bookings', label: 'Lịch khám', icon: CalendarCheck },
+      { to: '/caregiver/profile', label: 'Hồ sơ nghề', icon: BriefcaseMedical },
+      { to: '/wallet', label: 'Ví tiền', icon: WalletCards },
+    );
   }
   if (user?.role === 'ADMIN') {
     roleNavItems.push({ to: '/admin/caregivers', label: 'Quản trị', icon: LayoutDashboard });

@@ -82,4 +82,5 @@ export const PUBLIC_GATEWAY_ROUTES: PublicRouteRule[] = [
   { method: 'GET', pattern: /^\/api\/v1\/services$/ },
   { method: 'GET', pattern: /^\/api\/v1\/services\/[^/]+$/ },
   { method: 'POST', pattern: /^\/api\/v1\/payments\/webhook\/[^/]+$/ },
+  { method: 'POST', pattern: /^\/api\/v1\/wallet\/deposit\/webhook\/payos$/ },
 ];

@@ -3,8 +3,15 @@ import { PaymentProviderPort } from './payment-provider.interface';
 
 @Injectable()
 export class MockProvider implements PaymentProviderPort {
-  async createPaymentUrl(): Promise<{ paymentUrl: string; transactionRef: string }> {
-    throw new NotImplementedException();
+  async createPaymentUrl(params: {
+    bookingId: string;
+    amount: number;
+  }): Promise<{ paymentUrl: string; transactionRef: string }> {
+    const transactionRef = `MOCK-${params.bookingId}-${Date.now()}`;
+    return {
+      paymentUrl: `mock://payment/${transactionRef}?amount=${params.amount}`,
+      transactionRef,
+    };
   }
 
   async verifyWebhook(): Promise<{ isValid: boolean }> {

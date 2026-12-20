@@ -5,10 +5,12 @@ import { PaymentsController } from './payments.controller';
 import { PaymentsService } from './payments.service';
 import { MockProvider } from './providers/mock.provider';
 import { VnpayProvider } from './providers/vnpay.provider';
+import { PayosProvider } from './providers/payos.provider';
+import { WalletModule } from '../wallet/wallet.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([PaymentEntity])],
+  imports: [TypeOrmModule.forFeature([PaymentEntity]), WalletModule],
   controllers: [PaymentsController],
-  providers: [PaymentsService, MockProvider, VnpayProvider],
+  providers: [PaymentsService, MockProvider, VnpayProvider, PayosProvider],
 })
 export class PaymentsModule {}
