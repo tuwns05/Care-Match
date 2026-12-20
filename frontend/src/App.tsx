@@ -1,9 +1,10 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute } from './components/ProtectedRoute';
-import { AuthProvider } from './contexts/AuthContext';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AdminShell } from './layouts/AdminShell';
 import { AppShell } from './layouts/AppShell';
 import { AuthShell } from './layouts/AuthShell';
+import { CaregiverShell } from './layouts/CaregiverShell';
 import { AccountPage } from './pages/AccountPage';
 import { AdminCaregiversPage } from './pages/admin/AdminCaregiversPage';
 import { AdminEkycPage } from './pages/admin/AdminEkycPage';
@@ -12,8 +13,8 @@ import { AdminUsersPage } from './pages/admin/AdminUsersPage';
 import { AdminWalletPage } from './pages/admin/AdminWalletPage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
-import { CaregiverProfilePage } from './pages/caregiver/CaregiverProfilePage';
 import { CaregiverBookingsPage } from './pages/caregiver/CaregiverBookingsPage';
+import { CaregiverProfilePage } from './pages/caregiver/CaregiverProfilePage';
 import { EkycPage } from './pages/caregiver/EkycPage';
 import { BookingPage } from './pages/BookingPage';
 import { CaregiversPage } from './pages/CaregiversPage';
@@ -21,6 +22,14 @@ import { PatientsPage } from './pages/customer/PatientsPage';
 import { HomePage } from './pages/HomePage';
 import { ServiceDetailPage } from './pages/ServiceDetailPage';
 import { WalletPage } from './pages/WalletPage';
+
+function HomeGate() {
+  const { user, loading } = useAuth();
+  if (!loading && user?.role === 'CAREGIVER') {
+    return <Navigate to="/caregiver/bookings" replace />;
+  }
+  return <HomePage />;
+}
 
 export default function App() {
   return (
@@ -33,7 +42,7 @@ export default function App() {
           </Route>
 
           <Route element={<AppShell />}>
-            <Route path="/" element={<HomePage />} />
+            <Route path="/" element={<HomeGate />} />
             <Route
               path="/booking"
               element={
@@ -70,7 +79,7 @@ export default function App() {
             <Route
               path="/wallet"
               element={
-                <ProtectedRoute roles={['CUSTOMER', 'CAREGIVER']}>
+                <ProtectedRoute roles={['CUSTOMER']}>
                   <WalletPage />
                 </ProtectedRoute>
               }
@@ -83,30 +92,23 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
-            <Route
-              path="/caregiver/profile"
-              element={
-                <ProtectedRoute roles={['CAREGIVER']}>
-                  <CaregiverProfilePage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/caregiver/bookings"
-              element={
-                <ProtectedRoute roles={['CAREGIVER']}>
-                  <CaregiverBookingsPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/ekyc"
-              element={
-                <ProtectedRoute roles={['CAREGIVER']}>
-                  <EkycPage />
-                </ProtectedRoute>
-              }
-            />
+            <Route path="/ekyc" element={<Navigate to="/caregiver/ekyc" replace />} />
+          </Route>
+
+          <Route
+            path="/caregiver"
+            element={
+              <ProtectedRoute roles={['CAREGIVER']}>
+                <CaregiverShell />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Navigate to="/caregiver/bookings" replace />} />
+            <Route path="bookings" element={<CaregiverBookingsPage />} />
+            <Route path="profile" element={<CaregiverProfilePage />} />
+            <Route path="ekyc" element={<EkycPage />} />
+            <Route path="wallet" element={<WalletPage />} />
+            <Route path="account" element={<AccountPage />} />
           </Route>
 
           <Route

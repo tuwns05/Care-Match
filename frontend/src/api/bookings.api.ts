@@ -6,12 +6,31 @@ export interface Booking {
   patientId: string;
   serviceId: string;
   caregiverId: string | null;
+  symptomNote?: string;
   startTime: string;
   endTime: string;
   serviceAddress: string;
   totalAmount: string | number;
+  paymentStatus?: string;
+  cancelReason?: string | null;
+  checkedInAt?: string | null;
+  checkedOutAt?: string | null;
   status: string;
 }
+
+export interface BookingStatusHistoryItem {
+  id: string;
+  bookingId: string;
+  fromStatus: string | null;
+  toStatus: string;
+  changedBy: string | null;
+  reason: string | null;
+  createdAt: string;
+}
+
+export type BookingDetail = Booking & {
+  history: BookingStatusHistoryItem[];
+};
 
 export interface BookingPage {
   items: Booking[];
@@ -47,11 +66,17 @@ export const bookingsApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return apiRequest<BookingPage>(`/bookings${suffix}`);
   },
+  getById: (bookingId: string) => apiRequest<BookingDetail>(`/bookings/${bookingId}`),
   listPendingInvitations: () => apiRequest<Booking[]>('/bookings/invitations/pending'),
-  respondToInvitation: (bookingId: string) =>
+  respondToInvitation: (bookingId: string, accepted = true, reason?: string) =>
     apiRequest<Booking>(`/bookings/${bookingId}/invitation/respond`, {
       method: 'POST',
-      body: { accepted: true },
+      body: { accepted, ...(reason ? { reason } : {}) },
+    }),
+  cancel: (bookingId: string, reason: string) =>
+    apiRequest<Booking>(`/bookings/${bookingId}/cancel`, {
+      method: 'POST',
+      body: { reason },
     }),
   checkIn: (bookingId: string) =>
     apiRequest<Booking>(`/bookings/${bookingId}/check-in`, { method: 'POST', body: {} }),

@@ -231,6 +231,6 @@ export function formatVnd(amount: number): string {
 
 export function getRoleHomePath(role: Role): string {
   if (role === 'ADMIN') return '/admin/caregivers';
-  if (role === 'CAREGIVER') return '/caregiver/profile';
+  if (role === 'CAREGIVER') return '/caregiver/bookings';
   return '/booking';
 }

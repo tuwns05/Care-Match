@@ -8,6 +8,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { catalogApi } from '../../api/catalog.api';
 import { ApiError } from '../../api/client';
 import { profileApi, type CaregiverProfileInput } from '../../api/profile.api';
@@ -299,6 +300,20 @@ export function CaregiverProfilePage() {
         </div>
       )}
 
+      {profile?.status === 'APPROVED' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-accent-border bg-accent-soft px-4 py-3">
+          <p className="text-[14px] text-accent-ink">
+            Hồ sơ đã được duyệt. Khai báo ca rảnh để hệ thống tự động gửi lời mời nhận ca phù hợp
+          </p>
+          <Link
+            to="/caregiver/bookings"
+            className="inline-flex h-9 shrink-0 items-center rounded-[8px] bg-accent px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-accent-hover"
+          >
+            Mở lịch rảnh & nhận ca
+          </Link>
+        </div>
+      )}
+
       {message && (
         <div className="rounded-[12px] border border-accent-border bg-accent-soft px-4 py-3 text-[14px] text-accent-ink">
           {message}
@@ -371,6 +386,10 @@ export function CaregiverProfilePage() {
           <label className="block text-[13px] font-medium text-ink">
             Mô tả kỹ năng và nhóm bệnh đã chăm sóc
           </label>
+          <p className="text-[12px] text-ink-muted">
+            Mô tả càng rõ kinh nghiệm lâm sàng (tai biến, hậu phẫu, phục hồi chức năng, theo dõi
+            tiểu đường, huyết áp), hệ thống ghép cặp càng đề xuất đúng ca phù hợp
+          </p>
           <textarea
             rows={4}
             required
