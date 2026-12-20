@@ -14,12 +14,11 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { catalogApi } from '../api/catalog.api';
 import { profileApi } from '../api/profile.api';
-import { CodeTag } from '../components/CodeTag';
 import { BrandMark } from '../components/BrandMark';
 import { LazyVideo } from '../components/LazyVideo';
-import { StatusDot } from '../components/StatusDot';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  formatUserCertLabel,
   formatVnd,
   SPECIALTY_LABELS,
   UNIT_TYPE_LABELS,
@@ -29,17 +28,21 @@ import {
 
 const SERVICE_PHOTOS = [
   '/img/elderly-home-care.webp',
-  '/img/vital-signs-check.webp',
-  '/img/home-nursing-bed.webp',
-  '/img/family-child-care.webp',
+  '/img/rehab-home-care.webp',
+  '/img/home-nursing-care.webp',
+  '/img/home-doctor-checkup.webp',
+  '/img/bedside-daily-care.webp',
+  '/img/palliative-hand-care.webp',
 ];
 
 function pickServicePhoto(code: string, index: number): string {
   const upper = code.toUpperCase();
-  if (upper.includes('MATERNAL') || upper.includes('BABY')) return '/img/family-child-care.webp';
   if (upper.includes('ELDERLY')) return '/img/elderly-home-care.webp';
-  if (upper.includes('SURGERY') || upper.includes('PALLIATIVE')) return '/img/home-nursing-bed.webp';
-  if (upper.includes('NURSING') || upper.includes('REHAB')) return '/img/vital-signs-check.webp';
+  if (upper.includes('REHAB') || upper.includes('STROKE')) return '/img/rehab-home-care.webp';
+  if (upper.includes('SURGERY')) return '/img/home-nursing-care.webp';
+  if (upper.includes('NURSING')) return '/img/home-doctor-checkup.webp';
+  if (upper.includes('PALLIATIVE')) return '/img/palliative-hand-care.webp';
+  if (upper.includes('MATERNAL') || upper.includes('BABY')) return '/img/bedside-daily-care.webp';
   return SERVICE_PHOTOS[index % SERVICE_PHOTOS.length];
 }
 
@@ -82,9 +85,9 @@ const SAFETY_PILLARS = [
   },
   {
     icon: Lock,
-    title: 'Cách ly dữ liệu hồ sơ y tế',
+    title: 'Bảo mật hồ sơ sức khỏe',
     description:
-      'Hồ sơ bệnh nền và triệu chứng được phân quyền truy cập chặt chẽ theo từng tài khoản và đơn chăm sóc.',
+      'Thông tin bệnh nền và triệu chứng chỉ chia sẻ với người trực tiếp chăm sóc ca của bạn.',
   },
 ];
 
@@ -122,9 +125,8 @@ export function HomePage() {
     <div className="w-full">
       {/* FULL-VIEWPORT HERO: occupies 100% initial screen */}
       <section
-        className={`relative flex min-h-[100svh] w-full flex-col justify-between overflow-hidden bg-page ${
-          user ? 'pt-16' : 'pt-6 lg:pt-0'
-        }`}
+        className={`relative flex min-h-[100svh] w-full flex-col justify-between overflow-hidden bg-page ${user ? 'pt-16' : 'pt-6 lg:pt-0'
+          }`}
       >
         {/* Desktop full-bleed pure-white doctor video positioned left-center so doctor gestures toward slogan on right */}
         <div
@@ -170,14 +172,6 @@ export function HomePage() {
                   <BrandMark size="lg" />
                 </div>
               )}
-
-              <div
-                className="animate-stagger inline-flex items-center gap-2 rounded-[6px] border border-accent-border bg-accent-soft px-3 py-1 text-[13px] text-accent-ink"
-                style={{ '--stagger-delay': '40ms' } as React.CSSProperties}
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-                <span>Điều phối &amp; chăm sóc y tế tại nhà</span>
-              </div>
 
               <h1
                 className="animate-stagger text-[32px] leading-[1.08] font-medium tracking-[-0.025em] text-ink sm:text-[42px] lg:text-[54px]"
@@ -317,7 +311,7 @@ export function HomePage() {
                 Một số dịch vụ chăm sóc tiêu biểu
               </h2>
               <p className="mt-1 text-[14px] text-ink-secondary">
-                Đơn giá niêm yết theo giờ, mỗi gói gắn mã chứng chỉ chuyên môn bắt buộc
+                Đơn giá niêm yết theo giờ, chọn đúng chuyên môn chăm sóc
               </p>
             </div>
             <span className="font-mono text-[13px] tabular-nums text-ink-muted">
@@ -342,59 +336,66 @@ export function HomePage() {
             </div>
           ) : services.length === 0 ? (
             <div className="rounded-[16px] border border-hairline bg-surface p-8 text-center text-[14px] text-ink-secondary">
-              Chưa có gói dịch vụ nào trong hệ thống. Chạy seed cho catalog-service hoặc thêm từ
-              trang quản trị
+              Hiện chưa có gói dịch vụ nào mở đặt lịch
             </div>
           ) : (
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {services.slice(0, 3).map((svc, idx) => (
-                <article
-                  key={svc.id}
-                  className="flex flex-col overflow-hidden rounded-[16px] border border-hairline bg-page"
-                >
-                  <div className="aspect-[16/10] w-full overflow-hidden bg-surface">
-                    <img
-                      src={pickServicePhoto(svc.code, idx)}
-                      alt={svc.name}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover"
-                    />
-                  </div>
+              {services.slice(0, 3).map((svc, idx) => {
+                const certLabel = formatUserCertLabel(svc.requiredCertCode);
+                return (
+                  <article
+                    key={svc.id}
+                    className="flex flex-col overflow-hidden rounded-[16px] border border-hairline bg-page"
+                  >
+                    <div className="aspect-[16/10] w-full overflow-hidden bg-surface">
+                      <img
+                        src={pickServicePhoto(svc.code, idx)}
+                        alt={svc.name}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover"
+                      />
+                    </div>
 
-                  <div className="flex flex-1 flex-col justify-between p-5">
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <CodeTag>{svc.requiredCertCode}</CodeTag>
-                        <span className="inline-flex items-center gap-1 font-mono text-[12px] tabular-nums text-ink-muted">
-                          <Clock size={12} strokeWidth={1.5} />
-                          Tối thiểu {svc.minDurationHours}h
-                        </span>
+                    <div className="flex flex-1 flex-col justify-between p-5">
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 text-[12px] text-ink-muted">
+                          {certLabel ? <span>{certLabel}</span> : <span />}
+                          <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                            <Clock size={12} strokeWidth={1.5} />
+                            Tối thiểu {svc.minDurationHours}h
+                          </span>
+                        </div>
+
+                        <h3 className="text-[17px] leading-[1.35] font-medium text-ink">
+                          {svc.name}
+                        </h3>
+
+                        {svc.description && (
+                          <p className="line-clamp-2 text-[14px] leading-[1.55] text-ink-secondary">
+                            {svc.description}
+                          </p>
+                        )}
                       </div>
 
-                      <h3 className="text-[17px] leading-[1.35] font-medium text-ink">
-                        {svc.name}
-                      </h3>
-
-                      {svc.description && (
-                        <p className="line-clamp-2 text-[14px] leading-[1.55] text-ink-secondary">
-                          {svc.description}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="mt-5 flex items-center justify-between border-t border-hairline pt-4">
-                      <span className="font-mono text-[16px] font-medium tabular-nums text-accent-ink">
-                        {formatVnd(svc.unitPrice)}
-                        <span className="text-[12px] font-normal text-ink-muted">
-                          /{UNIT_TYPE_LABELS[svc.unitType] || svc.unitType}
+                      <div className="mt-5 flex items-center justify-between border-t border-hairline pt-4">
+                        <span className="font-mono text-[16px] font-medium tabular-nums text-accent-ink">
+                          {formatVnd(svc.unitPrice)}
+                          <span className="text-[12px] font-normal text-ink-muted">
+                            /{UNIT_TYPE_LABELS[svc.unitType] || svc.unitType}
+                          </span>
                         </span>
-                      </span>
-                      <StatusDot status="APPROVED" label="Đang cung cấp" />
+                        <Link
+                          to={user ? `/services/${svc.id}` : '/login'}
+                          className="text-[13px] font-medium text-accent-ink transition-colors hover:underline"
+                        >
+                          Xem chi tiết
+                        </Link>
+                      </div>
                     </div>
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
@@ -415,15 +416,15 @@ export function HomePage() {
             <figure className="overflow-hidden rounded-[16px] border border-hairline bg-surface lg:col-span-7 flex flex-col">
               <div className="aspect-[16/10] w-full overflow-hidden lg:flex-1">
                 <img
-                  src="/img/elderly-home-care.webp"
-                  alt="Điều dưỡng đo huyết áp và theo dõi thuốc cho người cao tuổi tại nhà cùng gia đình"
+                  src="/img/home-doctor-checkup.webp"
+                  alt="Bác sĩ và điều dưỡng thăm khám sức khỏe tại nhà cùng người thân gia đình"
                   loading="lazy"
                   decoding="async"
                   className="h-full w-full object-cover"
                 />
               </div>
               <figcaption className="border-t border-hairline px-5 py-3.5 text-[13px] text-ink-secondary">
-                Chăm sóc người cao tuổi tại nhà — theo dõi huyết áp, nhắc thuốc và hỗ trợ sinh hoạt
+                Thăm khám và theo dõi sức khỏe tại nhà — phối hợp chặt chẽ cùng gia đình
               </figcaption>
             </figure>
 
@@ -431,30 +432,30 @@ export function HomePage() {
               <figure className="overflow-hidden rounded-[16px] border border-hairline bg-surface">
                 <div className="aspect-[16/9] w-full overflow-hidden">
                   <img
-                    src="/img/home-nursing-bed.webp"
-                    alt="Điều dưỡng đo huyết áp tại giường cho bệnh nhân cần nghỉ ngơi hậu phẫu"
+                    src="/img/bedside-daily-care.webp"
+                    alt="Điều dưỡng hỗ trợ dinh dưỡng và chăm sóc sinh hoạt tại giường cho người cao tuổi"
                     loading="lazy"
                     decoding="async"
                     className="h-full w-full object-cover"
                   />
                 </div>
                 <figcaption className="border-t border-hairline px-4 py-3 text-[13px] text-ink-secondary">
-                  Điều dưỡng hậu phẫu và theo dõi tại giường
+                  Chăm sóc dinh dưỡng và hỗ trợ sinh hoạt tận tâm tại nhà
                 </figcaption>
               </figure>
 
               <figure className="overflow-hidden rounded-[16px] border border-hairline bg-surface">
                 <div className="aspect-[16/9] w-full overflow-hidden">
                   <img
-                    src="/img/family-child-care.webp"
-                    alt="Không gian chăm sóc sức khỏe thân thiện tại nhà cho gia đình và trẻ nhỏ"
+                    src="/img/palliative-hand-care.webp"
+                    alt="Điều dưỡng nắm tay động viên và chăm sóc giảm nhẹ cho bệnh nhân tại nhà"
                     loading="lazy"
                     decoding="async"
                     className="h-full w-full object-cover"
                   />
                 </div>
                 <figcaption className="border-t border-hairline px-4 py-3 text-[13px] text-ink-secondary">
-                  Môi trường chăm sóc nhẹ nhàng, gần gũi cho cả gia đình
+                  Đồng hành nhẹ nhàng, chăm sóc tinh thần cho bệnh nhân và gia đình
                 </figcaption>
               </figure>
             </div>
@@ -481,10 +482,10 @@ export function HomePage() {
           <section id="doi-ngu" className="scroll-mt-20 space-y-6">
             <div>
               <h2 className="text-[24px] leading-[1.2] font-medium tracking-[-0.015em] text-ink md:text-[28px]">
-                Nhân viên đã được duyệt hồ sơ
+                Đội ngũ chăm sóc tiêu biểu
               </h2>
               <p className="mt-1 text-[14px] text-ink-secondary">
-                Hồ sơ chuyên môn công khai sau khi quản trị viên xác minh chứng chỉ
+                Điều dưỡng, bác sĩ và chăm sóc viên đã xác minh danh tính và chuyên môn
               </p>
             </div>
 
@@ -494,14 +495,11 @@ export function HomePage() {
                   key={cg.id}
                   className="rounded-[16px] border border-hairline bg-surface p-5 space-y-3 transition-[border-color,background-color] duration-150 ease-standard hover:border-accent-border hover:bg-page"
                 >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-[16px] font-medium text-ink">
-                        {SPECIALTY_LABELS[cg.major]} · {cg.department}
-                      </p>
-                      <p className="mt-0.5 text-[13px] text-ink-muted">{cg.baseAddress}</p>
-                    </div>
-                    <StatusDot status={cg.status} />
+                  <div>
+                    <p className="text-[16px] font-medium text-ink">
+                      {SPECIALTY_LABELS[cg.major]} · {cg.department}
+                    </p>
+                    <p className="mt-0.5 text-[13px] text-ink-muted">{cg.baseAddress}</p>
                   </div>
 
                   <p className="line-clamp-2 text-[14px] text-ink-secondary">
@@ -523,7 +521,7 @@ export function HomePage() {
           </section>
         )}
 
-        {/* Section 5: Guest CTA with vital-signs-check.webp accent photo */}
+        {/* Section 5: Guest CTA with home-nursing-care.webp accent photo */}
         {!user && (
           <section className="grid overflow-hidden rounded-[16px] border border-accent-border bg-accent-soft/75 lg:grid-cols-12">
             <div className="flex flex-col justify-center space-y-4 p-6 sm:p-8 lg:col-span-7">
@@ -557,8 +555,8 @@ export function HomePage() {
 
             <div className="aspect-[16/10] w-full overflow-hidden lg:col-span-5 lg:aspect-auto">
               <img
-                src="/img/vital-signs-check.webp"
-                alt="Đo huyết áp kiểm tra sức khỏe định kỳ tại nhà"
+                src="/img/home-nursing-care.webp"
+                alt="Nhân viên y tế chăm sóc và kiểm tra sức khỏe trực tiếp tại nhà cho bệnh nhân"
                 loading="lazy"
                 decoding="async"
                 className="h-full w-full object-cover"

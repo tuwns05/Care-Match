@@ -82,4 +82,28 @@ export class CertIdentityClient {
 
     return { fullName: null, nameSource: null };
   }
+
+  /** Fail-closed check used to auto-approve non-medical caregivers once eKYC is verified. */
+  async isEkycVerified(userId: string): Promise<boolean> {
+    const ekycBaseUrl = (process.env.EKYC_SERVICE_URL || 'http://127.0.0.1:3009').replace(
+      /\/+$/,
+      '',
+    );
+    try {
+      const ekyc = await this.httpClient.request<EkycInternalSummary>({
+        method: 'GET',
+        url: `${ekycBaseUrl}/internal/ekyc/users/${encodeURIComponent(userId)}`,
+        timeoutMs: 3000,
+        retries: 1,
+      });
+      return ekyc?.status === EkycStatus.VERIFIED;
+    } catch (error) {
+      this.logger.warn(
+        `Không thể kiểm tra trạng thái eKYC cho user ${userId}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+      return false;
+    }
+  }
 }

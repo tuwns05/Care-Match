@@ -5,7 +5,6 @@ import { InternalHttpModule } from '@app/http-client';
 import { CatalogClient } from '../../clients/catalog.client';
 import { NotificationClient } from '../../clients/notification.client';
 import { PaymentClient } from '../../clients/payment.client';
-import { ProfileClient } from '../../clients/profile.client';
 import { SchedulingClient } from '../../clients/scheduling.client';
 import { MatchingModule } from '../matching/matching.module';
 import { BookingsInternalController } from './bookings-internal.controller';
@@ -13,6 +12,7 @@ import { BookingsController } from './bookings.controller';
 import { BookingsService } from './bookings.service';
 import { BookingStatusHistoryEntity } from './entities/booking-status-history.entity';
 import { BookingEntity } from './entities/booking.entity';
+import { BookingTimeoutsProcessor } from './timeouts/booking-timeouts.processor';
 import { BOOKING_TIMEOUTS_QUEUE, BookingTimeoutsService } from './timeouts/booking-timeouts.queue';
 
 @Module({
@@ -28,7 +28,7 @@ import { BOOKING_TIMEOUTS_QUEUE, BookingTimeoutsService } from './timeouts/booki
   providers: [
     BookingsService,
     BookingTimeoutsService,
-    ProfileClient,
+    BookingTimeoutsProcessor,
     CatalogClient,
     SchedulingClient,
     PaymentClient,

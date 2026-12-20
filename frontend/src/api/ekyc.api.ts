@@ -1,9 +1,4 @@
-import type {
-  AdminEkycVerification,
-  CccdOcrResult,
-  EkycStatus,
-  EkycVerification,
-} from '../types';
+import type { CccdOcrResult, EkycVerification } from '../types';
 import { apiRequest } from './client';
 
 export interface SubmitEkycInput {
@@ -27,15 +22,4 @@ export const ekycApi = {
 
   verify: (body: SubmitEkycInput) =>
     apiRequest<EkycVerification>('/ekyc/verify', { method: 'POST', body }),
-
-  listAdmin: (status?: EkycStatus) => {
-    const qs = status ? `?status=${encodeURIComponent(status)}` : '';
-    return apiRequest<AdminEkycVerification[]>(`/ekyc/admin${qs}`);
-  },
-
-  decideAdmin: (id: string, body: { status: 'VERIFIED' | 'REJECTED'; reason?: string }) =>
-    apiRequest<EkycVerification>(`/ekyc/admin/${id}/decision`, { method: 'PATCH', body }),
-
-  deleteAdmin: (id: string) =>
-    apiRequest<{ deleted: boolean; id: string }>(`/ekyc/admin/${id}`, { method: 'DELETE' }),
 };

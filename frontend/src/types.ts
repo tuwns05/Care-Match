@@ -41,13 +41,6 @@ export interface CccdOcrResult {
   warnings: string[];
 }
 
-export interface AdminEkycVerification extends EkycVerification {
-  frontImage: string;
-  backImage: string;
-  selfieImage: string;
-  ocrSnapshot: CccdOcrResult | null;
-}
-
 export interface PaginatedResult<T> {
   items: T[];
   total: number;
@@ -231,6 +224,63 @@ export function formatVnd(amount: number): string {
 
 export function getRoleHomePath(role: Role): string {
   if (role === 'ADMIN') return '/admin/caregivers';
-  if (role === 'CAREGIVER') return '/caregiver/profile';
+  if (role === 'CAREGIVER') return '/caregiver/bookings';
   return '/booking';
+}
+
+export function isGeneralCareService(requiredCertCode?: string | null): boolean {
+  const code = (requiredCertCode || '').trim().toUpperCase();
+  return !code || code === 'NONE' || code === 'ANY';
+}
+
+export function isMedicalSpecialty(major: Specialty): boolean {
+  return major !== 'CAREGIVER';
+}
+
+export function formatRequiredCertLabel(requiredCertCode?: string | null): string {
+  return isGeneralCareService(requiredCertCode)
+    ? 'Không cần CCHN'
+    : (requiredCertCode || '').trim().toUpperCase();
+}
+
+export interface MedicalCredentialOption {
+  code: string;
+  label: string;
+}
+
+export const MEDICAL_CREDENTIAL_OPTIONS: readonly MedicalCredentialOption[] = [
+  { code: 'CERT_DOCTOR', label: 'Bác sĩ (Y khoa / Chuyên khoa)' },
+  { code: 'CERT_NURSING', label: 'Điều dưỡng' },
+  { code: 'CERT_REHAB', label: 'Kỹ thuật y — Phục hồi chức năng / Vật lý trị liệu' },
+  { code: 'CERT_MIDWIFE', label: 'Hộ sinh' },
+  { code: 'CERT_PHYSICIAN_ASSISTANT', label: 'Y sĩ' },
+  { code: 'CERT_NUTRITION', label: 'Dinh dưỡng lâm sàng' },
+  { code: 'CERT_PARAMEDIC', label: 'Cấp cứu viên ngoại viện' },
+  { code: 'CERT_PSYCHOLOGY', label: 'Tâm lý lâm sàng' },
+  { code: 'CERT_TRADITIONAL_MED', label: 'Y học cổ truyền / Lương y' },
+  { code: 'CERT_PALLIATIVE', label: 'Chuyên khoa Chăm sóc giảm nhẹ' },
+];
+
+const USER_CERT_LABELS: Record<string, string> = {
+  CERT_DOCTOR: 'Bác sĩ (Y khoa / Chuyên khoa)',
+  DOCTOR: 'Bác sĩ (Y khoa / Chuyên khoa)',
+  CERT_NURSING: 'Điều dưỡng',
+  NURSE: 'Điều dưỡng',
+  CERT_REHAB: 'Kỹ thuật y — Phục hồi chức năng / Vật lý trị liệu',
+  THERAPIST: 'Kỹ thuật y — Phục hồi chức năng / Vật lý trị liệu',
+  CERT_MIDWIFE: 'Hộ sinh',
+  CERT_PHYSICIAN_ASSISTANT: 'Y sĩ',
+  CERT_NUTRITION: 'Dinh dưỡng lâm sàng',
+  CERT_PARAMEDIC: 'Cấp cứu viên ngoại viện',
+  CERT_PSYCHOLOGY: 'Tâm lý lâm sàng',
+  CERT_TRADITIONAL_MED: 'Y học cổ truyền / Lương y',
+  CERT_PALLIATIVE: 'Chuyên khoa Chăm sóc giảm nhẹ',
+  CERT_ELDERLY: 'Chăm sóc người cao tuổi',
+  CERT_MATERNAL: 'Chăm sóc mẹ & bé',
+};
+
+export function formatUserCertLabel(requiredCertCode?: string | null): string | null {
+  if (isGeneralCareService(requiredCertCode)) return null;
+  const code = (requiredCertCode || '').trim().toUpperCase();
+  return USER_CERT_LABELS[code] ?? 'Chuyên môn y tế';
 }

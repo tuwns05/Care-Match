@@ -1,6 +1,6 @@
-import { Body, Controller, Delete, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Roles } from '@app/common';
+import { CurrentUser, Roles } from '@app/common';
 import { Role } from '@app/contracts';
 import { CreateScheduleDto, ListMySchedulesQueryDto } from './dto/schedules.dto';
 import { SchedulesService } from './schedules.service';
@@ -14,19 +14,25 @@ export class SchedulesController {
 
   @Get('me')
   @ApiOperation({ summary: 'Xem lịch làm việc của mình (CAREGIVER)' })
-  listMySchedules(@Query() query: ListMySchedulesQueryDto) {
-    return this.schedulesService.listMySchedules(query);
+  listMySchedules(
+    @CurrentUser('sub') caregiverId: string,
+    @Query() query: ListMySchedulesQueryDto,
+  ) {
+    return this.schedulesService.listMySchedules(caregiverId, query);
   }
 
   @Post()
   @ApiOperation({ summary: 'Khai ca rảnh (ngày, giờ bắt đầu, giờ kết thúc)' })
-  createSchedule(@Body() dto: CreateScheduleDto) {
-    return this.schedulesService.createSchedule(dto);
+  createSchedule(@CurrentUser('sub') caregiverId: string, @Body() dto: CreateScheduleDto) {
+    return this.schedulesService.createSchedule(caregiverId, dto);
   }
 
   @Delete(':id')
   @ApiOperation({ summary: 'Xóa ca rảnh, chỉ khi ca còn trống' })
-  deleteSchedule(@Param('id') id: string) {
-    return this.schedulesService.deleteSchedule(id);
+  deleteSchedule(
+    @CurrentUser('sub') caregiverId: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+  ) {
+    return this.schedulesService.deleteSchedule(caregiverId, id);
   }
 }

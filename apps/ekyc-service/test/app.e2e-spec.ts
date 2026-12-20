@@ -226,14 +226,13 @@ describe('eKYC Service E2E Tests', () => {
     expect(after.body.frontImage).toBeUndefined();
   }, 30000);
 
-  it('flags discrepant or unreadable submission as PENDING for ADMIN review and lets ADMIN approve it', async () => {
+  it('rejects discrepant or unreadable submission immediately without PENDING and lets resubmission auto-verify', async () => {
     const caregiverId = randomUUID();
     createdUserIds.push(caregiverId);
     const caregiverToken = jwtService.sign({ sub: caregiverId, role: Role.CAREGIVER });
-    const adminToken = jwtService.sign({ sub: randomUUID(), role: Role.ADMIN });
 
-    // Case 1: Image has no readable QR/OCR text -> flagged PENDING for Admin
-    const pendingRes = await request(app.getHttpServer())
+    // Case 1: Image has no readable QR/OCR text -> immediately REJECTED (never PENDING)
+    const rejectedRes = await request(app.getHttpServer())
       .post('/ekyc/verify')
       .set('Authorization', `Bearer ${caregiverToken}`)
       .send({
@@ -250,22 +249,30 @@ describe('eKYC Service E2E Tests', () => {
       })
       .expect(201);
 
-    expect(pendingRes.body.status).toBe(EkycStatus.PENDING);
-    expect(pendingRes.body.reviewReason).toBeTruthy();
+    expect(rejectedRes.body.status).toBe(EkycStatus.REJECTED);
+    expect(rejectedRes.body.failureReason).toBeTruthy();
+    expect(rejectedRes.body.reviewReason).toBeNull();
 
-    const listRes = await request(app.getHttpServer())
-      .get('/ekyc/admin?status=PENDING')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .expect(200);
-    expect(listRes.body.some((item: { id: string }) => item.id === pendingRes.body.id)).toBe(true);
+    // Case 2: Resubmitting a valid CCCD matching QR/OCR transitions straight to VERIFIED
+    const verifiedRes = await request(app.getHttpServer())
+      .post('/ekyc/verify')
+      .set('Authorization', `Bearer ${caregiverToken}`)
+      .send({
+        idNumber: '079095001234',
+        fullName: 'Nguyễn Văn A',
+        dateOfBirth: '1995-05-12',
+        address: '123 Lê Lợi, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh',
+        issueDate: '2021-05-10',
+        issuePlace: 'Cục Cảnh sát QLHC về TTXH',
+        frontImage: qrFrontImage,
+        backImage,
+        selfieImage,
+        livenessChallenges: ALL_CHALLENGES,
+      })
+      .expect(201);
 
-    const approvedRes = await request(app.getHttpServer())
-      .patch(`/ekyc/admin/${pendingRes.body.id}/decision`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: EkycStatus.VERIFIED })
-      .expect(200);
-    expect(approvedRes.body.status).toBe(EkycStatus.VERIFIED);
-    expect(approvedRes.body.verifiedAt).toBeTruthy();
+    expect(verifiedRes.body.status).toBe(EkycStatus.VERIFIED);
+    expect(verifiedRes.body.verifiedAt).toBeTruthy();
   }, 30000);
 
   it('rejects submission when CCCD face and selfie belong to different people (MISMATCH)', async () => {

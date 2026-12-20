@@ -14,6 +14,7 @@ import { profileApi } from '../../api/profile.api';
 import { CodeTag } from '../../components/CodeTag';
 import { StatusDot } from '../../components/StatusDot';
 import {
+  isMedicalSpecialty,
   SPECIALTY_LABELS,
   type CaregiverProfile,
   type CaregiverStatus,
@@ -27,6 +28,12 @@ const STATUS_FILTERS: Array<{ value: '' | CaregiverStatus; label: string }> = [
   { value: 'PENDING', label: 'Chờ duyệt' },
   { value: 'APPROVED', label: 'Đã duyệt' },
   { value: 'REJECTED', label: 'Từ chối' },
+];
+
+const GROUP_FILTERS: Array<{ value: '' | 'GENERAL' | 'MEDICAL'; label: string }> = [
+  { value: '', label: 'Tất cả nhóm' },
+  { value: 'GENERAL', label: 'Chăm sóc thông thường' },
+  { value: 'MEDICAL', label: 'Y tế chuyên môn (CCHN)' },
 ];
 
 const POLL_INTERVAL_MS = 2500;
@@ -90,6 +97,7 @@ function CertVerificationBadge({ status }: { status?: CertVerificationStatus }) 
 
 export function AdminCaregiversPage() {
   const [statusFilter, setStatusFilter] = useState<'' | CaregiverStatus>('');
+  const [groupFilter, setGroupFilter] = useState<'' | 'GENERAL' | 'MEDICAL'>('');
   const [items, setItems] = useState<CaregiverProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -262,6 +270,9 @@ export function AdminCaregiversPage() {
   };
 
   const hasUnmatchedCertificate = (cg: CaregiverProfile): boolean => {
+    if (!isMedicalSpecialty(cg.major)) {
+      return false;
+    }
     const verifiable = (cg.certificates || []).filter((c) => c.certNumber?.trim());
     if (verifiable.length === 0) {
       return false;
@@ -276,6 +287,16 @@ export function AdminCaregiversPage() {
   };
 
   const handleDecision = async (cg: CaregiverProfile, status: 'APPROVED' | 'REJECTED') => {
+    const isMedical = isMedicalSpecialty(cg.major);
+    const hasCert = (cg.certificates || []).some((c) => Boolean(c.certNumber?.trim()));
+    if (status === 'APPROVED' && isMedical && !hasCert) {
+      setRowWarnings((prev) => ({
+        ...prev,
+        [cg.id]: 'Hồ sơ nhân viên y tế chưa có số CCHN — không thể duyệt.',
+      }));
+      return;
+    }
+
     const reasonText = (reasons[cg.id] ?? cg.approvalReason ?? '').trim();
     if (status === 'APPROVED' && hasUnmatchedCertificate(cg) && !reasonText) {
       setRowWarnings((prev) => ({
@@ -304,6 +325,12 @@ export function AdminCaregiversPage() {
     }
   };
 
+  const filteredItems = items.filter((cg) => {
+    if (groupFilter === 'GENERAL') return !isMedicalSpecialty(cg.major);
+    if (groupFilter === 'MEDICAL') return isMedicalSpecialty(cg.major);
+    return true;
+  });
+
   return (
     <div className="animate-page-enter space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -312,29 +339,51 @@ export function AdminCaregiversPage() {
             Duyệt hồ sơ nhân viên
           </h1>
           <p className="mt-1 text-[14px] text-ink-secondary">
-            Bot tự động tra cứu chứng chỉ hành nghề trên cổng y tế trước khi quản trị viên quyết định
+            Nhóm y tế chuyên môn bắt buộc tra cứu CCHN trên cổng y tế; nhóm chăm sóc thông thường
+            duyệt dựa trên eKYC và hồ sơ
           </p>
         </div>
         <span className="font-mono text-[13px] tabular-nums text-ink-muted">
-          {items.length} hồ sơ
+          {filteredItems.length} hồ sơ
         </span>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        {STATUS_FILTERS.map((f) => (
-          <button
-            key={f.value || 'all'}
-            type="button"
-            onClick={() => setStatusFilter(f.value)}
-            className={`h-9 rounded-[8px] border px-3.5 text-[13px] font-medium transition-colors duration-150 ${
-              statusFilter === f.value
-                ? 'border-accent-border bg-accent-soft text-accent-ink'
-                : 'border-hairline bg-page text-ink-secondary hover:text-ink'
-            }`}
-          >
-            {f.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap gap-2">
+          {STATUS_FILTERS.map((f) => (
+            <button
+              key={f.value || 'all'}
+              type="button"
+              onClick={() => setStatusFilter(f.value)}
+              className={`h-9 rounded-[8px] border px-3.5 text-[13px] font-medium transition-colors duration-150 ${
+                statusFilter === f.value
+                  ? 'border-accent-border bg-accent-soft text-accent-ink'
+                  : 'border-hairline bg-page text-ink-secondary hover:text-ink'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        <span aria-hidden="true" className="hidden h-5 w-px bg-hairline sm:inline-block" />
+
+        <div className="flex flex-wrap gap-2">
+          {GROUP_FILTERS.map((f) => (
+            <button
+              key={f.value || 'all-groups'}
+              type="button"
+              onClick={() => setGroupFilter(f.value)}
+              className={`h-9 rounded-[8px] border px-3.5 text-[13px] font-medium transition-colors duration-150 ${
+                groupFilter === f.value
+                  ? 'border-accent-border bg-accent-soft text-accent-ink'
+                  : 'border-hairline bg-page text-ink-secondary hover:text-ink'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {error && (
@@ -351,13 +400,14 @@ export function AdminCaregiversPage() {
 
       {loading ? (
         <p className="py-6 text-[14px] text-ink-muted">Đang tải hồ sơ</p>
-      ) : items.length === 0 ? (
+      ) : filteredItems.length === 0 ? (
         <div className="rounded-[16px] border border-hairline bg-page p-8 text-center text-[14px] text-ink-secondary">
           Không có hồ sơ nào trong bộ lọc này
         </div>
       ) : (
         <div className="space-y-4">
-          {items.map((cg) => {
+          {filteredItems.map((cg) => {
+            const isMedical = isMedicalSpecialty(cg.major);
             const verificationsByNorm = new Map<string, CertificateVerification>(
               (cg.certificateVerifications || []).map((v) => [v.normalizedCertNumber, v]),
             );
@@ -372,16 +422,29 @@ export function AdminCaregiversPage() {
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <h2 className="text-[16px] font-medium text-ink">
-                      {SPECIALTY_LABELS[cg.major]} · {cg.department}
-                    </h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-[16px] font-medium text-ink">
+                        {SPECIALTY_LABELS[cg.major]} · {cg.department}
+                      </h2>
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+                          isMedical
+                            ? 'border-accent-border bg-accent-soft text-accent-ink'
+                            : 'border-hairline bg-surface text-ink-secondary'
+                        }`}
+                      >
+                        {isMedical
+                          ? 'Y tế chuyên môn · Bắt buộc CCHN'
+                          : 'Chăm sóc thông thường · Không cần CCHN'}
+                      </span>
+                    </div>
                     <p className="mt-0.5 text-[13px] text-ink-muted">
                       {cg.baseAddress} ·{' '}
                       <span className="font-mono tabular-nums">{cg.experienceYears} năm</span>
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    {hasVerifiableCert && (
+                    {isMedical && hasVerifiableCert && (
                       <button
                         type="button"
                         disabled={isRechecking}
@@ -572,39 +635,46 @@ export function AdminCaregiversPage() {
                   </div>
                 )}
 
-                <div className="flex flex-col gap-3 border-t border-hairline pt-4 sm:flex-row sm:items-center">
-                  <input
-                    type="text"
-                    value={reasons[cg.id] ?? cg.approvalReason ?? ''}
-                    onChange={(e) =>
-                      setReasons((prev) => ({ ...prev, [cg.id]: e.target.value }))
-                    }
-                    placeholder={
-                      needsReason
-                        ? 'Bắt buộc nhập lý do nếu duyệt (CCHN chưa khớp)'
-                        : 'Ghi chú duyệt hoặc lý do từ chối'
-                    }
-                    className="h-10 flex-1 rounded-[8px] border border-hairline-strong bg-surface px-3 text-[13px] text-ink placeholder:text-ink-muted focus:border-accent focus:bg-page"
-                  />
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleDecision(cg, 'APPROVED')}
-                      className="inline-flex h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-[8px] bg-accent px-3.5 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover"
-                    >
-                      <Check size={15} strokeWidth={1.5} />
-                      <span>Duyệt</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleDecision(cg, 'REJECTED')}
-                      className="inline-flex h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-[8px] border border-hairline-strong bg-page px-3.5 text-[13px] font-medium text-status-err transition-colors duration-150 hover:bg-status-err/5"
-                    >
-                      <X size={15} strokeWidth={1.5} />
-                      <span>Từ chối</span>
-                    </button>
+                {cg.status !== 'APPROVED' ? (
+                  <div className="flex flex-col gap-3 border-t border-hairline pt-4 sm:flex-row sm:items-center">
+                    <input
+                      type="text"
+                      value={reasons[cg.id] ?? cg.approvalReason ?? ''}
+                      onChange={(e) =>
+                        setReasons((prev) => ({ ...prev, [cg.id]: e.target.value }))
+                      }
+                      placeholder={
+                        needsReason
+                          ? 'Bắt buộc nhập lý do nếu duyệt (CCHN chưa khớp)'
+                          : 'Ghi chú duyệt hoặc lý do từ chối'
+                      }
+                      className="h-10 flex-1 rounded-[8px] border border-hairline-strong bg-surface px-3 text-[13px] text-ink placeholder:text-ink-muted focus:border-accent focus:bg-page"
+                    />
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleDecision(cg, 'APPROVED')}
+                        className="inline-flex h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-[8px] bg-accent px-3.5 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover"
+                      >
+                        <Check size={15} strokeWidth={1.5} />
+                        <span>Duyệt</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDecision(cg, 'REJECTED')}
+                        className="inline-flex h-10 flex-1 sm:flex-none items-center justify-center gap-1.5 rounded-[8px] border border-hairline-strong bg-page px-3.5 text-[13px] font-medium text-status-err transition-colors duration-150 hover:bg-status-err/5"
+                      >
+                        <X size={15} strokeWidth={1.5} />
+                        <span>Từ chối</span>
+                      </button>
+                    </div>
                   </div>
-                </div>
+                ) : cg.approvalReason ? (
+                  <p className="border-t border-hairline pt-3 text-[13px] text-ink-secondary">
+                    <span className="font-medium text-ink">Ghi chú duyệt:</span>{' '}
+                    {cg.approvalReason}
+                  </p>
+                ) : null}
               </div>
             );
           })}

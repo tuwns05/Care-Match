@@ -85,6 +85,8 @@ services:
       dockerfile: Dockerfile
     container_name: care_platform_embedding
     restart: unless-stopped
+    environment:
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-intfloat/multilingual-e5-small}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -94,6 +96,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 30s
     networks:
       - care_internal_net
 

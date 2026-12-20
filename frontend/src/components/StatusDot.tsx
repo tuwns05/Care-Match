@@ -11,6 +11,17 @@ const STATUS_MAP: Record<string, { label: string; tone: StatusTone }> = {
   SUSPENDED: { label: 'Đình chỉ', tone: 'err' },
   UNVERIFIED: { label: 'Chưa xác minh', tone: 'muted' },
   VERIFIED: { label: 'Đã xác minh eKYC', tone: 'ok' },
+  AVAILABLE: { label: 'Trống', tone: 'ok' },
+  HELD: { label: 'Đang giữ', tone: 'warn' },
+  BOOKED: { label: 'Đã chốt', tone: 'ok' },
+  WAITING_CAREGIVER: { label: 'Chờ phản hồi', tone: 'warn' },
+  PENDING_PAYMENT: { label: 'Chờ thanh toán', tone: 'warn' },
+  CONFIRMED: { label: 'Đã xác nhận', tone: 'ok' },
+  IN_PROGRESS: { label: 'Đang thực hiện', tone: 'ok' },
+  COMPLETED: { label: 'Hoàn tất', tone: 'ok' },
+  CANCELLED: { label: 'Đã hủy', tone: 'err' },
+  EXPIRED: { label: 'Hết hạn', tone: 'muted' },
+  NO_CAREGIVER_AVAILABLE: { label: 'Chưa có nhân viên', tone: 'muted' },
 };
 
 const DOT_COLOR: Record<StatusTone, string> = {

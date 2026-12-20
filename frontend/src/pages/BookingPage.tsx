@@ -1,9 +1,9 @@
 import {
-  AlertTriangle,
   CalendarClock,
   Check,
   CheckCircle2,
   Clock,
+  Info,
   MapPin,
   Search,
   ShieldAlert,
@@ -17,10 +17,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { catalogApi } from '../api/catalog.api';
 import { profileApi } from '../api/profile.api';
 import { bookingsApi } from '../api/bookings.api';
-import { CodeTag } from '../components/CodeTag';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  formatUserCertLabel,
   formatVnd,
+  isGeneralCareService,
   UNIT_TYPE_LABELS,
   type CareService,
   type Patient,
@@ -47,25 +48,14 @@ const SERVICE_CATEGORIES: Array<{
 }> = [
   { key: 'ALL', label: 'Tất cả', match: () => true },
   {
-    key: 'ELDERLY',
-    label: 'Người cao tuổi',
-    match: (s) =>
-      s.requiredCertCode.includes('ELDERLY') || s.requiredCertCode.includes('PALLIATIVE'),
+    key: 'GENERAL',
+    label: 'Chăm sóc thông thường',
+    match: (s) => isGeneralCareService(s.requiredCertCode),
   },
   {
-    key: 'NURSING',
-    label: 'Điều dưỡng & hậu phẫu',
-    match: (s) => s.requiredCertCode.includes('NURSING'),
-  },
-  {
-    key: 'REHAB',
-    label: 'Phục hồi chức năng',
-    match: (s) => s.requiredCertCode.includes('REHAB'),
-  },
-  {
-    key: 'MATERNAL',
-    label: 'Mẹ & bé',
-    match: (s) => s.requiredCertCode.includes('MATERNAL'),
+    key: 'MEDICAL',
+    label: 'Chăm sóc y tế chuyên môn',
+    match: (s) => !isGeneralCareService(s.requiredCertCode),
   },
 ];
 
@@ -254,13 +244,15 @@ export function BookingPage() {
         startTime: start.toISOString(),
         endTime: end.toISOString(),
         serviceAddress: address.trim(),
-        serviceLat: 10.776889,
-        serviceLon: 106.700806,
+        serviceLat: 13.983333,
+        serviceLon: 108.0,
         promotionCode: appliedPromo?.code,
         totalAmount,
         paymentProvider: 'WALLET',
       });
-      setBookingSuccess(`Thanh toán ví thành công. Đơn ${booking.id} đang chờ nhân viên nhận lịch.`);
+      setBookingSuccess(
+        `Thanh toán ví thành công. Mã đơn #${booking.id.slice(0, 8).toUpperCase()} đang chờ nhân viên nhận lịch`,
+      );
       setShowPaymentConfirm(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Không thể thanh toán và tạo đơn';
@@ -404,13 +396,9 @@ export function BookingPage() {
                             </span>
                           </span>
 
-                          <span className="inline-flex items-center gap-2 text-[12px] text-ink-muted">
-                            <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-                              <Clock size={12} strokeWidth={1.5} />
-                              {svc.minDurationHours}h+
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono">{svc.requiredCertCode}</span>
+                          <span className="inline-flex items-center gap-1 font-mono text-[12px] tabular-nums text-ink-muted">
+                            <Clock size={12} strokeWidth={1.5} />
+                            Tối thiểu {svc.minDurationHours}h
                           </span>
                         </div>
                       </div>
@@ -650,11 +638,11 @@ export function BookingPage() {
                 </dd>
               </div>
 
-              {selectedService && (
+              {selectedService && formatUserCertLabel(selectedService.requiredCertCode) && (
                 <div className="flex items-center justify-between gap-3">
-                  <dt className="text-ink-secondary">Chứng chỉ yêu cầu</dt>
-                  <dd>
-                    <CodeTag>{selectedService.requiredCertCode}</CodeTag>
+                  <dt className="text-ink-secondary">Chuyên môn</dt>
+                  <dd className="text-right text-ink">
+                    {formatUserCertLabel(selectedService.requiredCertCode)}
                   </dd>
                 </div>
               )}
@@ -700,14 +688,14 @@ export function BookingPage() {
               disabled={Boolean(matchedCriticalKeyword) || !selectedService || submittingBooking}
               className="inline-flex h-12 w-full items-center justify-center rounded-[10px] bg-accent px-5 text-[15px] font-medium text-white transition-[background-color,transform] duration-150 ease-standard hover:bg-accent-hover active:scale-[0.98] disabled:opacity-50"
             >
-              {submittingBooking ? 'Đang thanh toán...' : 'Thanh toán bằng ví'}
+              {submittingBooking ? 'Đang thanh toán' : 'Thanh toán bằng ví'}
             </button>
 
             <div className="flex items-start gap-2 text-[12px] leading-[1.5] text-ink-muted">
-              <AlertTriangle size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" />
+              <Info size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" />
               <span>
-                Hệ thống sẽ tự động ghép điều dưỡng phù hợp sau khi luồng điều phối đặt lịch
-                (booking-process-service) được kích hoạt.
+                Hệ thống tự động gửi yêu cầu tới nhân viên phù hợp gần bạn nhất. Số tiền sẽ được
+                hoàn về ví nếu chưa có người nhận ca
               </span>
             </div>
 
@@ -747,7 +735,7 @@ export function BookingPage() {
                       Xác nhận thanh toán bằng ví
                     </h2>
                     <p className="mt-1 text-[13px] text-ink-muted">
-                      Số tiền sẽ được trừ khỏi ví sau khi bạn xác nhận.
+                      Số tiền sẽ được trừ khỏi ví sau khi bạn xác nhận
                     </p>
                   </div>
                   <button

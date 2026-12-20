@@ -71,6 +71,6 @@ import { MedinetCertLookupProvider } from './providers/medinet-cert-lookup.provi
     CertVerifierService,
     CertVerifierProcessor,
   ],
-  exports: [CertVerifierService, CertOcrService],
+  exports: [CertVerifierService, CertOcrService, CertIdentityClient],
 })
 export class CertVerifierModule {}

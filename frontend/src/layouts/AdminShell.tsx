@@ -1,9 +1,7 @@
 import {
-  ArrowLeft,
   ClipboardCheck,
   LogOut,
   Package,
-  ShieldCheck,
   UserCircle2,
   Users,
   WalletCards,
@@ -14,7 +12,6 @@ import { useAuth } from '../contexts/AuthContext';
 
 const ADMIN_LINKS = [
   { to: '/admin/caregivers', label: 'Duyệt nhân viên', icon: ClipboardCheck },
-  { to: '/admin/ekyc', label: 'Duyệt eKYC', icon: ShieldCheck },
   { to: '/admin/services', label: 'Dịch vụ & ưu đãi', icon: Package },
   { to: '/admin/users', label: 'Tài khoản', icon: Users },
   { to: '/admin/wallet', label: 'Ví nền tảng', icon: WalletCards },
@@ -31,9 +28,9 @@ export function AdminShell() {
 
   return (
     <div className="min-h-screen bg-surface flex flex-col md:flex-row">
-      <aside className="hidden md:flex md:w-[248px] md:shrink-0 md:flex-col border-r border-hairline bg-page">
-        <div className="flex h-16 items-center px-5 border-b border-hairline">
-          <Link to="/">
+      <aside className="hidden border-r border-hairline bg-page md:sticky md:top-0 md:flex md:h-screen md:w-[248px] md:shrink-0 md:flex-col md:overflow-y-auto">
+        <div className="flex h-16 shrink-0 items-center border-b border-hairline px-5">
+          <Link to="/admin/caregivers">
             <BrandMark />
           </Link>
         </div>
@@ -66,13 +63,6 @@ export function AdminShell() {
               <p className="mb-2 px-3 text-[12px] text-ink-muted">Lối tắt</p>
               <div className="flex flex-col gap-1">
                 <Link
-                  to="/"
-                  className="flex h-9 items-center gap-2.5 rounded-[8px] px-3 text-[14px] text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
-                >
-                  <ArrowLeft size={16} strokeWidth={1.5} className="shrink-0" />
-                  <span>Trang dịch vụ</span>
-                </Link>
-                <Link
                   to="/account"
                   className="flex h-9 items-center gap-2.5 rounded-[8px] px-3 text-[14px] text-ink-secondary transition-colors duration-150 hover:bg-surface hover:text-ink"
                 >
@@ -103,7 +93,7 @@ export function AdminShell() {
       </aside>
 
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-hairline bg-page px-4 md:hidden">
-        <Link to="/">
+        <Link to="/admin/caregivers">
           <BrandMark />
         </Link>
         <button
@@ -126,7 +116,7 @@ export function AdminShell() {
         aria-label="Điều hướng quản trị di động"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-page/95 backdrop-blur-xs pb-safe md:hidden"
       >
-        <div className="grid grid-cols-6 gap-1 px-2 pt-2">
+        <div className="grid grid-cols-4 gap-1 px-2 pt-2">
           {ADMIN_LINKS.map((item) => (
             <NavLink
               key={item.to}
@@ -141,13 +131,6 @@ export function AdminShell() {
               <span className="truncate">{item.label}</span>
             </NavLink>
           ))}
-          <Link
-            to="/"
-            className="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-[10px] px-1 py-1 text-[11px] font-medium text-ink-muted"
-          >
-            <ArrowLeft size={17} strokeWidth={1.5} />
-            <span>Trang chủ</span>
-          </Link>
         </div>
       </nav>
     </div>

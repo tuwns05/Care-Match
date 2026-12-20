@@ -7,7 +7,9 @@ import {
   CertVerificationStatus,
   JwtUserPayload,
   Role,
+  Specialty,
 } from '@app/contracts';
+import { CertIdentityClient } from '../cert-verifier/cert-identity.client';
 import { CertOcrService } from '../cert-verifier/cert-ocr.service';
 import { CertVerifierService } from '../cert-verifier/cert-verifier.service';
 import {
@@ -24,6 +26,10 @@ export type CaregiverWithVerifications = CaregiverEntity & {
   certificateVerifications?: CertificateVerificationEntity[];
 };
 
+function isMedicalSpecialty(major: Specialty): boolean {
+  return major !== Specialty.CAREGIVER;
+}
+
 @Injectable()
 export class CaregiversService {
   constructor(
@@ -32,6 +38,8 @@ export class CaregiversService {
     private readonly certVerifierService: CertVerifierService,
     @Optional()
     private readonly certOcrService?: CertOcrService,
+    @Optional()
+    private readonly certIdentityClient?: CertIdentityClient,
   ) {}
 
   async ocrCertificate(imageDataUrl: string) {
@@ -55,23 +63,41 @@ export class CaregiversService {
       );
     }
 
+    const isMedical = isMedicalSpecialty(dto.major);
+    const rawCerts = (dto.certificates || []) as unknown as Record<string, unknown>[];
+    if (
+      isMedical &&
+      this.certVerifierService.extractVerifiableCertificates(rawCerts).length === 0
+    ) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'CERTIFICATE_REQUIRED',
+        'Nhân viên y tế bắt buộc khai báo ít nhất 1 chứng chỉ hành nghề (CCHN)',
+      );
+    }
+
+    const autoApproveRegular =
+      !isMedical && Boolean(await this.certIdentityClient?.isEkycVerified(userId));
+
     const caregiver = this.caregiverRepo.create({
       userId,
       major: dto.major,
       department: dto.department.trim(),
       experienceYears: dto.experienceYears,
       skillsDescription: dto.skillsDescription.trim(),
-      certificates: (dto.certificates || []) as unknown as Record<string, unknown>[],
+      certificates: isMedical ? rawCerts : [],
       baseAddress: dto.baseAddress.trim(),
       baseLat: dto.baseLat,
       baseLon: dto.baseLon,
-      status: CaregiverStatus.PENDING,
+      status: autoApproveRegular ? CaregiverStatus.APPROVED : CaregiverStatus.PENDING,
     });
     const saved = await this.caregiverRepo.save(caregiver);
 
-    await this.certVerifierService.syncAndEnqueueForCaregiver(saved, {
-      onlyMissingOrChanged: true,
-    });
+    if (isMedical) {
+      await this.certVerifierService.syncAndEnqueueForCaregiver(saved, {
+        onlyMissingOrChanged: true,
+      });
+    }
 
     return saved;
   }
@@ -104,9 +130,28 @@ export class CaregiversService {
     if (dto.baseLat !== undefined) caregiver.baseLat = dto.baseLat;
     if (dto.baseLon !== undefined) caregiver.baseLon = dto.baseLon;
 
+    const isMedical = isMedicalSpecialty(caregiver.major);
+    if (!isMedical) {
+      caregiver.certificates = [];
+      if (
+        caregiver.status === CaregiverStatus.PENDING &&
+        Boolean(await this.certIdentityClient?.isEkycVerified(userId))
+      ) {
+        caregiver.status = CaregiverStatus.APPROVED;
+      }
+    } else if (
+      this.certVerifierService.extractVerifiableCertificates(caregiver.certificates).length === 0
+    ) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'CERTIFICATE_REQUIRED',
+        'Nhân viên y tế bắt buộc khai báo ít nhất 1 chứng chỉ hành nghề (CCHN)',
+      );
+    }
+
     const saved = await this.caregiverRepo.save(caregiver);
 
-    if (dto.certificates !== undefined) {
+    if (isMedical && (dto.certificates !== undefined || dto.major !== undefined)) {
       await this.certVerifierService.syncAndEnqueueForCaregiver(saved, {
         onlyMissingOrChanged: true,
       });
@@ -219,10 +264,18 @@ export class CaregiversService {
       caregiver.id,
     );
 
-    if (dto.status === CaregiverStatus.APPROVED) {
+    if (dto.status === CaregiverStatus.APPROVED && isMedicalSpecialty(caregiver.major)) {
       const verifiableCerts = this.certVerifierService.extractVerifiableCertificates(
         caregiver.certificates,
       );
+      if (verifiableCerts.length === 0) {
+        throw new AppException(
+          HttpStatus.BAD_REQUEST,
+          'CERTIFICATE_REQUIRED',
+          'Không thể duyệt hồ sơ nhân viên y tế khi chưa có chứng chỉ hành nghề (CCHN)',
+        );
+      }
+
       const verificationByCert = new Map(
         verifications.map((v) => [v.normalizedCertNumber, v]),
       );

@@ -28,4 +28,20 @@ export class PaymentClient {
       data: { bookingId, caregiverId, amount },
     });
   }
+
+  async refundPayment(bookingId: string, amount?: number, reason?: string) {
+    const baseUrl = (process.env.PAYMENT_SERVICE_URL || 'http://127.0.0.1:3005').replace(
+      /\/+$/,
+      '',
+    );
+    return this.httpClient.request({
+      method: 'POST',
+      url: `${baseUrl}/internal/payments/refund`,
+      data: {
+        bookingId,
+        ...(amount !== undefined ? { amount } : {}),
+        ...(reason ? { reason } : {}),
+      },
+    });
+  }
 }
