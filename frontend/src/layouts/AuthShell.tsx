@@ -19,7 +19,7 @@ export function AuthShell() {
         <div className="my-auto space-y-6 py-8">
           <div className="overflow-hidden rounded-[16px] border border-hairline bg-page">
             <img
-              src={isRegister ? '/img/vital-signs-check.webp' : '/img/elderly-home-care.webp'}
+              src={isRegister ? '/img/home-nursing-care.webp' : '/img/elderly-home-care.webp'}
               alt="Chăm sóc sức khỏe tại nhà cùng điều dưỡng Health-Care"
               className="aspect-[16/10] w-full object-cover"
             />

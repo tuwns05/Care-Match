@@ -29,17 +29,21 @@ import {
 
 const SERVICE_PHOTOS = [
   '/img/elderly-home-care.webp',
-  '/img/vital-signs-check.webp',
-  '/img/home-nursing-bed.webp',
-  '/img/family-child-care.webp',
+  '/img/rehab-home-care.webp',
+  '/img/home-nursing-care.webp',
+  '/img/home-doctor-checkup.webp',
+  '/img/bedside-daily-care.webp',
+  '/img/palliative-hand-care.webp',
 ];
 
 function pickServicePhoto(code: string, index: number): string {
   const upper = code.toUpperCase();
-  if (upper.includes('MATERNAL') || upper.includes('BABY')) return '/img/family-child-care.webp';
   if (upper.includes('ELDERLY')) return '/img/elderly-home-care.webp';
-  if (upper.includes('SURGERY') || upper.includes('PALLIATIVE')) return '/img/home-nursing-bed.webp';
-  if (upper.includes('NURSING') || upper.includes('REHAB')) return '/img/vital-signs-check.webp';
+  if (upper.includes('REHAB') || upper.includes('STROKE')) return '/img/rehab-home-care.webp';
+  if (upper.includes('SURGERY')) return '/img/home-nursing-care.webp';
+  if (upper.includes('NURSING')) return '/img/home-doctor-checkup.webp';
+  if (upper.includes('PALLIATIVE')) return '/img/palliative-hand-care.webp';
+  if (upper.includes('MATERNAL') || upper.includes('BABY')) return '/img/bedside-daily-care.webp';
   return SERVICE_PHOTOS[index % SERVICE_PHOTOS.length];
 }
 
@@ -415,15 +419,15 @@ export function HomePage() {
             <figure className="overflow-hidden rounded-[16px] border border-hairline bg-surface lg:col-span-7 flex flex-col">
               <div className="aspect-[16/10] w-full overflow-hidden lg:flex-1">
                 <img
-                  src="/img/elderly-home-care.webp"
-                  alt="Điều dưỡng đo huyết áp và theo dõi thuốc cho người cao tuổi tại nhà cùng gia đình"
+                  src="/img/home-doctor-checkup.webp"
+                  alt="Bác sĩ và điều dưỡng thăm khám sức khỏe tại nhà cùng người thân gia đình"
                   loading="lazy"
                   decoding="async"
                   className="h-full w-full object-cover"
                 />
               </div>
               <figcaption className="border-t border-hairline px-5 py-3.5 text-[13px] text-ink-secondary">
-                Chăm sóc người cao tuổi tại nhà — theo dõi huyết áp, nhắc thuốc và hỗ trợ sinh hoạt
+                Thăm khám và theo dõi sức khỏe tại nhà — phối hợp chặt chẽ cùng gia đình
               </figcaption>
             </figure>
 
@@ -431,30 +435,30 @@ export function HomePage() {
               <figure className="overflow-hidden rounded-[16px] border border-hairline bg-surface">
                 <div className="aspect-[16/9] w-full overflow-hidden">
                   <img
-                    src="/img/home-nursing-bed.webp"
-                    alt="Điều dưỡng đo huyết áp tại giường cho bệnh nhân cần nghỉ ngơi hậu phẫu"
+                    src="/img/bedside-daily-care.webp"
+                    alt="Điều dưỡng hỗ trợ dinh dưỡng và chăm sóc sinh hoạt tại giường cho người cao tuổi"
                     loading="lazy"
                     decoding="async"
                     className="h-full w-full object-cover"
                   />
                 </div>
                 <figcaption className="border-t border-hairline px-4 py-3 text-[13px] text-ink-secondary">
-                  Điều dưỡng hậu phẫu và theo dõi tại giường
+                  Chăm sóc dinh dưỡng và hỗ trợ sinh hoạt tận tâm tại nhà
                 </figcaption>
               </figure>
 
               <figure className="overflow-hidden rounded-[16px] border border-hairline bg-surface">
                 <div className="aspect-[16/9] w-full overflow-hidden">
                   <img
-                    src="/img/family-child-care.webp"
-                    alt="Không gian chăm sóc sức khỏe thân thiện tại nhà cho gia đình và trẻ nhỏ"
+                    src="/img/palliative-hand-care.webp"
+                    alt="Điều dưỡng nắm tay động viên và chăm sóc giảm nhẹ cho bệnh nhân tại nhà"
                     loading="lazy"
                     decoding="async"
                     className="h-full w-full object-cover"
                   />
                 </div>
                 <figcaption className="border-t border-hairline px-4 py-3 text-[13px] text-ink-secondary">
-                  Môi trường chăm sóc nhẹ nhàng, gần gũi cho cả gia đình
+                  Đồng hành nhẹ nhàng, chăm sóc tinh thần cho bệnh nhân và gia đình
                 </figcaption>
               </figure>
             </div>
@@ -523,7 +527,7 @@ export function HomePage() {
           </section>
         )}
 
-        {/* Section 5: Guest CTA with vital-signs-check.webp accent photo */}
+        {/* Section 5: Guest CTA with home-nursing-care.webp accent photo */}
         {!user && (
           <section className="grid overflow-hidden rounded-[16px] border border-accent-border bg-accent-soft/75 lg:grid-cols-12">
             <div className="flex flex-col justify-center space-y-4 p-6 sm:p-8 lg:col-span-7">
@@ -557,8 +561,8 @@ export function HomePage() {
 
             <div className="aspect-[16/10] w-full overflow-hidden lg:col-span-5 lg:aspect-auto">
               <img
-                src="/img/vital-signs-check.webp"
-                alt="Đo huyết áp kiểm tra sức khỏe định kỳ tại nhà"
+                src="/img/home-nursing-care.webp"
+                alt="Nhân viên y tế chăm sóc và kiểm tra sức khỏe trực tiếp tại nhà cho bệnh nhân"
                 loading="lazy"
                 decoding="async"
                 className="h-full w-full object-cover"
