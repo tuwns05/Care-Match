@@ -83,7 +83,9 @@ export class LocalEkycProvider implements EkycProvider {
 
     const ocr = input.ocrResult;
     if (!ocr.idNumber && !ocr.fullName) {
-      reviewReasons.push('Hệ thống OCR chưa đọc được chữ/QR từ ảnh CCCD, cần Admin đối chiếu ảnh gốc');
+      reviewReasons.push(
+        'Hệ thống OCR chưa đọc được chữ/QR từ ảnh CCCD, vui lòng chụp lại rõ nét hơn',
+      );
     } else {
       if (ocr.idNumber && ocr.idNumber !== input.idNumber) {
         reviewReasons.push(
@@ -98,17 +100,17 @@ export class LocalEkycProvider implements EkycProvider {
     }
 
     if (livenessScore < 0.85) {
-      reviewReasons.push('Điểm liveness ở mức cần Admin kiểm tra lại');
+      reviewReasons.push('Điểm liveness chưa đạt yêu cầu, vui lòng thực hiện lại');
     }
 
     if (reviewReasons.length > 0) {
       return {
         provider: this.name,
-        status: EkycStatus.PENDING,
+        status: EkycStatus.REJECTED,
         livenessScore,
         faceMatchScore,
-        failureReason: null,
-        reviewReason: reviewReasons.join('; '),
+        failureReason: reviewReasons.join('; '),
+        reviewReason: null,
       };
     }
 
