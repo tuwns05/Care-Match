@@ -22,6 +22,10 @@ export class CareRecordEnvVariables extends DatabaseEnvVariables {
   @IsOptional()
   @IsString()
   CARE_RECORD_DB_PASSWORD: string = 'care_record_example_password';
+
+  @IsOptional()
+  @IsString()
+  BOOKING_PROCESS_SERVICE_URL: string = 'http://127.0.0.1:3007';
 }
 
 export function validateCareRecordEnv(config: Record<string, unknown>): CareRecordEnvVariables {
