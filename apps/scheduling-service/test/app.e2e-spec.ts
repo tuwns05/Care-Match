@@ -27,6 +27,18 @@ describe('Scheduling Service Integration Tests (PostgreSQL + Redis)', () => {
 
   const createdBookingIds: string[] = [];
 
+  const futureDateStr = (daysAhead: number): string => {
+    const date = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000);
+    return date.toISOString().slice(0, 10);
+  };
+
+  const dayCrud = futureDateStr(2);
+  const dayHold = futureDateStr(5);
+  const dayPast = futureDateStr(-1);
+  const dayTooFar = futureDateStr(90);
+  const listFrom = `${futureDateStr(1)}T00:00:00.000Z`;
+  const listTo = `${futureDateStr(10)}T23:59:59.000Z`;
+
   beforeAll(async () => {
     process.env.INTERNAL_API_KEY = internalKey;
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -118,19 +130,66 @@ describe('Scheduling Service Integration Tests (PostgreSQL + Redis)', () => {
       .post('/schedules')
       .set('Authorization', `Bearer ${caregiverAToken}`)
       .send({
-        workDate: '2026-06-10',
-        startTime: '2026-06-10T12:00:00.000Z',
-        endTime: '2026-06-10T08:00:00.000Z',
+        workDate: dayCrud,
+        startTime: `${dayCrud}T12:00:00.000Z`,
+        endTime: `${dayCrud}T08:00:00.000Z`,
       })
       .expect(400);
+
+    // Past shift rejected
+    const pastRes = await request(app.getHttpServer())
+      .post('/schedules')
+      .set('Authorization', `Bearer ${caregiverAToken}`)
+      .send({
+        workDate: dayPast,
+        startTime: `${dayPast}T08:00:00.000Z`,
+        endTime: `${dayPast}T12:00:00.000Z`,
+      })
+      .expect(400);
+    expect(pastRes.body.code).toBe('SCHEDULE_IN_PAST');
+
+    // Too short (< 1h) and too long (> 12h) rejected
+    const shortRes = await request(app.getHttpServer())
+      .post('/schedules')
+      .set('Authorization', `Bearer ${caregiverAToken}`)
+      .send({
+        workDate: dayCrud,
+        startTime: `${dayCrud}T08:00:00.000Z`,
+        endTime: `${dayCrud}T08:30:00.000Z`,
+      })
+      .expect(400);
+    expect(shortRes.body.code).toBe('SCHEDULE_DURATION_INVALID');
+
+    const longRes = await request(app.getHttpServer())
+      .post('/schedules')
+      .set('Authorization', `Bearer ${caregiverAToken}`)
+      .send({
+        workDate: dayCrud,
+        startTime: `${dayCrud}T06:00:00.000Z`,
+        endTime: `${dayCrud}T20:00:00.000Z`,
+      })
+      .expect(400);
+    expect(longRes.body.code).toBe('SCHEDULE_DURATION_INVALID');
+
+    // Beyond 60-day horizon rejected
+    const farRes = await request(app.getHttpServer())
+      .post('/schedules')
+      .set('Authorization', `Bearer ${caregiverAToken}`)
+      .send({
+        workDate: dayTooFar,
+        startTime: `${dayTooFar}T08:00:00.000Z`,
+        endTime: `${dayTooFar}T12:00:00.000Z`,
+      })
+      .expect(400);
+    expect(farRes.body.code).toBe('SCHEDULE_TOO_FAR');
 
     const created = await request(app.getHttpServer())
       .post('/schedules')
       .set('Authorization', `Bearer ${caregiverAToken}`)
       .send({
-        workDate: '2026-06-10',
-        startTime: '2026-06-10T08:00:00.000Z',
-        endTime: '2026-06-10T12:00:00.000Z',
+        workDate: dayCrud,
+        startTime: `${dayCrud}T08:00:00.000Z`,
+        endTime: `${dayCrud}T12:00:00.000Z`,
       })
       .expect(201);
 
@@ -142,9 +201,9 @@ describe('Scheduling Service Integration Tests (PostgreSQL + Redis)', () => {
       .post('/schedules')
       .set('Authorization', `Bearer ${caregiverAToken}`)
       .send({
-        workDate: '2026-06-10',
-        startTime: '2026-06-10T11:00:00.000Z',
-        endTime: '2026-06-10T14:00:00.000Z',
+        workDate: dayCrud,
+        startTime: `${dayCrud}T11:00:00.000Z`,
+        endTime: `${dayCrud}T14:00:00.000Z`,
       })
       .expect(409);
     expect(overlapRes.body.code).toBe('SCHEDULE_OVERLAP');
@@ -152,7 +211,7 @@ describe('Scheduling Service Integration Tests (PostgreSQL + Redis)', () => {
     // List own schedules with date range filter
     const listRes = await request(app.getHttpServer())
       .get('/schedules/me')
-      .query({ from: '2026-06-01T00:00:00.000Z', to: '2026-06-30T23:59:59.000Z' })
+      .query({ from: listFrom, to: listTo })
       .set('Authorization', `Bearer ${caregiverAToken}`)
       .expect(200);
     expect(listRes.body.items).toHaveLength(1);
@@ -176,9 +235,9 @@ describe('Scheduling Service Integration Tests (PostgreSQL + Redis)', () => {
       .post('/schedules')
       .set('Authorization', `Bearer ${caregiverAToken}`)
       .send({
-        workDate: '2026-06-15',
-        startTime: '2026-06-15T08:00:00.000Z',
-        endTime: '2026-06-15T12:00:00.000Z',
+        workDate: dayHold,
+        startTime: `${dayHold}T08:00:00.000Z`,
+        endTime: `${dayHold}T12:00:00.000Z`,
       })
       .expect(201);
     const scheduleId = slotRes.body.id as string;
@@ -187,7 +246,7 @@ describe('Scheduling Service Integration Tests (PostgreSQL + Redis)', () => {
     const availBefore = await request(app.getHttpServer())
       .get('/internal/schedules/available-caregivers')
       .set('x-internal-key', internalKey)
-      .query({ start: '2026-06-15T09:00:00.000Z', end: '2026-06-15T11:00:00.000Z' })
+      .query({ start: `${dayHold}T09:00:00.000Z`, end: `${dayHold}T11:00:00.000Z` })
       .expect(200);
     expect(availBefore.body.caregiverIds).toContain(caregiverA);
 
@@ -203,8 +262,8 @@ describe('Scheduling Service Integration Tests (PostgreSQL + Redis)', () => {
         .send({
           bookingId: booking1,
           caregiverId: caregiverA,
-          startTime: '2026-06-15T09:00:00.000Z',
-          endTime: '2026-06-15T11:00:00.000Z',
+          startTime: `${dayHold}T09:00:00.000Z`,
+          endTime: `${dayHold}T11:00:00.000Z`,
         }),
       request(app.getHttpServer())
         .post('/internal/schedules/hold')
@@ -212,8 +271,8 @@ describe('Scheduling Service Integration Tests (PostgreSQL + Redis)', () => {
         .send({
           bookingId: booking2,
           caregiverId: caregiverA,
-          startTime: '2026-06-15T09:00:00.000Z',
-          endTime: '2026-06-15T11:00:00.000Z',
+          startTime: `${dayHold}T09:00:00.000Z`,
+          endTime: `${dayHold}T11:00:00.000Z`,
         }),
     ]);
 
@@ -226,7 +285,7 @@ describe('Scheduling Service Integration Tests (PostgreSQL + Redis)', () => {
     const availDuringHold = await request(app.getHttpServer())
       .get('/internal/schedules/available-caregivers')
       .set('x-internal-key', internalKey)
-      .query({ start: '2026-06-15T09:00:00.000Z', end: '2026-06-15T11:00:00.000Z' })
+      .query({ start: `${dayHold}T09:00:00.000Z`, end: `${dayHold}T11:00:00.000Z` })
       .expect(200);
     expect(availDuringHold.body.caregiverIds).not.toContain(caregiverA);
 
@@ -258,7 +317,7 @@ describe('Scheduling Service Integration Tests (PostgreSQL + Redis)', () => {
     const availAfterRelease = await request(app.getHttpServer())
       .get('/internal/schedules/available-caregivers')
       .set('x-internal-key', internalKey)
-      .query({ start: '2026-06-15T09:00:00.000Z', end: '2026-06-15T11:00:00.000Z' })
+      .query({ start: `${dayHold}T09:00:00.000Z`, end: `${dayHold}T11:00:00.000Z` })
       .expect(200);
     expect(availAfterRelease.body.caregiverIds).toContain(caregiverA);
 
@@ -272,8 +331,8 @@ describe('Scheduling Service Integration Tests (PostgreSQL + Redis)', () => {
       .send({
         bookingId: booking3,
         caregiverId: caregiverA,
-        startTime: '2026-06-15T09:00:00.000Z',
-        endTime: '2026-06-15T11:00:00.000Z',
+        startTime: `${dayHold}T09:00:00.000Z`,
+        endTime: `${dayHold}T11:00:00.000Z`,
       })
       .expect(201);
 

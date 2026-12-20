@@ -15,6 +15,9 @@ import { ScheduleEntity } from './entities/schedule.entity';
 
 const HOLD_TTL_SECONDS = 90;
 const EXTEND_TTL_SECONDS = 600;
+const MIN_SHIFT_DURATION_MS = 60 * 60 * 1000;
+const MAX_SHIFT_DURATION_MS = 12 * 60 * 60 * 1000;
+const MAX_ADVANCE_DAYS = 60;
 
 const EXTEND_LOCK_LUA = `
 if redis.call('GET', KEYS[1]) == ARGV[1] then
@@ -156,6 +159,33 @@ export class SchedulesService implements OnModuleDestroy {
 
   async createSchedule(caregiverId: string, dto: CreateScheduleDto) {
     const { start, end } = this.parseTimeRange(dto.startTime, dto.endTime);
+
+    const now = new Date();
+    if (start <= now) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'SCHEDULE_IN_PAST',
+        'Không thể khai ca làm việc trong quá khứ',
+      );
+    }
+
+    const maxFuture = new Date(now.getTime() + MAX_ADVANCE_DAYS * 24 * 60 * 60 * 1000);
+    if (start > maxFuture) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'SCHEDULE_TOO_FAR',
+        `Chỉ được khai ca rảnh trong vòng ${MAX_ADVANCE_DAYS} ngày tới`,
+      );
+    }
+
+    const durationMs = end.getTime() - start.getTime();
+    if (durationMs < MIN_SHIFT_DURATION_MS || durationMs > MAX_SHIFT_DURATION_MS) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'SCHEDULE_DURATION_INVALID',
+        'Thời lượng mỗi ca rảnh phải từ 1 giờ đến 12 giờ',
+      );
+    }
 
     const overlapping = await this.scheduleRepo
       .createQueryBuilder('s')
