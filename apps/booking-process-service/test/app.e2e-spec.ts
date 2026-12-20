@@ -550,4 +550,29 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
     expect(typeof res.body.completedRevenue).toBe('number');
     expect(res.body.byStatus).toBeDefined();
   });
+
+  it('rejects POST /bookings immediately when symptomNote contains a critical keyword', async () => {
+    const paymentSpy = jest.spyOn(app.get(PaymentClient), 'createPayment');
+    const schedulingSpy = jest.spyOn(app.get(SchedulingClient), 'getAvailableCaregivers');
+
+    const res = await request(app.getHttpServer())
+      .post('/bookings')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({
+        patientId: randomUUID(),
+        serviceId: randomUUID(),
+        symptomNote: 'Bệnh nhân có dấu hiệu đột quỵ và bất tỉnh',
+        startTime: '2026-07-10T08:00:00.000Z',
+        endTime: '2026-07-10T10:00:00.000Z',
+        serviceAddress: 'Q1',
+        serviceLat: 10.7769,
+        serviceLon: 106.7009,
+        paymentProvider: 'WALLET',
+      })
+      .expect(400);
+
+    expect(res.body.code).toBe('CRITICAL_SYMPTOM_DETECTED');
+    expect(paymentSpy).not.toHaveBeenCalled();
+    expect(schedulingSpy).not.toHaveBeenCalled();
+  });
 });

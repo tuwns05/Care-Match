@@ -8,6 +8,7 @@ import { NotificationClient } from '../../clients/notification.client';
 import { PaymentClient } from '../../clients/payment.client';
 import { SchedulingClient } from '../../clients/scheduling.client';
 import { MATCHING_PORT, MatchingPort } from '../matching/matching.port';
+import { CriticalKeywordsChecker } from '../matching/safety/critical-keywords';
 import {
   CancelBookingDto,
   CheckInOutDto,
@@ -34,6 +35,7 @@ export class BookingsService {
     private readonly historyRepo: Repository<BookingStatusHistoryEntity>,
     @Inject(MATCHING_PORT)
     private readonly matchingPort: MatchingPort,
+    private readonly criticalKeywordsChecker: CriticalKeywordsChecker,
     private readonly catalogClient: CatalogClient,
     private readonly schedulingClient: SchedulingClient,
     private readonly paymentClient: PaymentClient,
@@ -105,6 +107,15 @@ export class BookingsService {
     dto: CreateBookingDto,
     authorizationHeader?: string,
   ): Promise<BookingEntity> {
+    // Safety gate before any DB write, payment, or vector lookup (never log symptomNote).
+    if (this.criticalKeywordsChecker.containsCriticalKeyword(dto.symptomNote)) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'CRITICAL_SYMPTOM_DETECTED',
+        'Phát hiện dấu hiệu nguy kịch. Vui lòng gọi cấp cứu 115 hoặc đưa bệnh nhân đến cơ sở y tế gần nhất ngay lập tức.',
+      );
+    }
+
     const startTime = new Date(dto.startTime);
     const endTime = new Date(dto.endTime);
     if (
