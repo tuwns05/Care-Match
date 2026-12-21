@@ -286,7 +286,10 @@ services:
       BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:-booking_example_password}
       REDIS_URL: redis://redis:6379
       QDRANT_URL: http://qdrant:6333
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION:-caregivers}
       EMBEDDING_URL: http://embedding:8080
+      EMBEDDING_TIMEOUT_MS: ${EMBEDDING_TIMEOUT_MS:-5000}
+      MATCHING_MODE: ${MATCHING_MODE:-qdrant}
       PROFILE_SERVICE_URL: http://profile-service:3002
       CATALOG_SERVICE_URL: http://catalog-service:3003
       SCHEDULING_SERVICE_URL: http://scheduling-service:3004

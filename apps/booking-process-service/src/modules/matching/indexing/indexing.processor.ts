@@ -34,6 +34,14 @@ export class IndexingProcessor extends WorkerHost implements OnModuleInit {
         SYNC_INCREMENTAL_JOB,
         {},
         {
+          removeOnComplete: true,
+          removeOnFail: 5,
+        },
+      );
+      await this.queue.add(
+        SYNC_INCREMENTAL_JOB,
+        {},
+        {
           jobId: 'caregiver-sync-incremental',
           repeat: { every: 60_000 },
           removeOnComplete: true,
