@@ -62,10 +62,10 @@ export class CreateBookingDto {
   @IsNumber()
   totalAmount?: number;
 
-  @ApiPropertyOptional({ example: 'WALLET', enum: ['WALLET', 'PAYOS', 'MOCK'] })
+  @ApiPropertyOptional({ example: 'WALLET', enum: ['WALLET', 'PAYOS', 'MOCK', 'CASH'] })
   @IsOptional()
-  @IsIn(['WALLET', 'PAYOS', 'MOCK'])
-  paymentProvider?: 'WALLET' | 'PAYOS' | 'MOCK';
+  @IsIn(['WALLET', 'PAYOS', 'MOCK', 'CASH'])
+  paymentProvider?: 'WALLET' | 'PAYOS' | 'MOCK' | 'CASH';
 }
 
 export class ListBookingsQueryDto extends PaginationQueryDto {

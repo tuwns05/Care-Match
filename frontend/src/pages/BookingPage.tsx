@@ -92,6 +92,7 @@ export function BookingPage() {
 
   const [submittingBooking, setSubmittingBooking] = useState(false);
   const [bookingSuccess, setBookingSuccess] = useState<string | null>(null);
+  const [paymentProvider, setPaymentProvider] = useState<'WALLET' | 'CASH'>('WALLET');
   const [showPaymentConfirm, setShowPaymentConfirm] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
@@ -248,10 +249,12 @@ export function BookingPage() {
         serviceLon: 108.0,
         promotionCode: appliedPromo?.code,
         totalAmount,
-        paymentProvider: 'WALLET',
+        paymentProvider,
       });
       setBookingSuccess(
-        `Thanh toán ví thành công. Mã đơn #${booking.id.slice(0, 8).toUpperCase()} đang chờ nhân viên nhận lịch`,
+        paymentProvider === 'CASH'
+          ? `Đặt lịch thành công. Mã đơn #${booking.id.slice(0, 8).toUpperCase()} đang chờ nhân viên nhận lịch. Bạn sẽ thanh toán tiền mặt khi hoàn tất ca`
+          : `Thanh toán ví thành công. Mã đơn #${booking.id.slice(0, 8).toUpperCase()} đang chờ nhân viên nhận lịch`,
       );
       setShowPaymentConfirm(false);
     } catch (err) {
@@ -683,19 +686,54 @@ export function BookingPage() {
               </div>
             </dl>
 
+            <div className="space-y-1.5">
+              <p className="text-[13px] font-medium text-ink">Phương thức thanh toán</p>
+              <div className="grid grid-cols-2 gap-2 rounded-[10px] border border-hairline bg-surface p-1">
+                <button
+                  type="button"
+                  onClick={() => setPaymentProvider('WALLET')}
+                  className={`h-9 rounded-[8px] px-2 text-[13px] font-medium transition-colors duration-150 ${
+                    paymentProvider === 'WALLET'
+                      ? 'border border-accent-border bg-accent-soft text-accent-ink'
+                      : 'text-ink-secondary hover:text-ink'
+                  }`}
+                >
+                  Ví điện tử
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentProvider('CASH')}
+                  className={`h-9 rounded-[8px] px-2 text-[13px] font-medium transition-colors duration-150 ${
+                    paymentProvider === 'CASH'
+                      ? 'border border-accent-border bg-accent-soft text-accent-ink'
+                      : 'text-ink-secondary hover:text-ink'
+                  }`}
+                >
+                  Tiền mặt sau ca
+                </button>
+              </div>
+            </div>
+
             <button
               type="submit"
               disabled={Boolean(matchedCriticalKeyword) || !selectedService || submittingBooking}
               className="inline-flex h-12 w-full items-center justify-center rounded-[10px] bg-accent px-5 text-[15px] font-medium text-white transition-[background-color,transform] duration-150 ease-standard hover:bg-accent-hover active:scale-[0.98] disabled:opacity-50"
             >
-              {submittingBooking ? 'Đang thanh toán' : 'Thanh toán bằng ví'}
+              {submittingBooking
+                ? paymentProvider === 'CASH'
+                  ? 'Đang đặt lịch'
+                  : 'Đang thanh toán'
+                : paymentProvider === 'CASH'
+                  ? 'Đặt lịch · Trả tiền mặt'
+                  : 'Thanh toán bằng ví'}
             </button>
 
             <div className="flex items-start gap-2 text-[12px] leading-[1.5] text-ink-muted">
               <Info size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" />
               <span>
-                Hệ thống tự động gửi yêu cầu tới nhân viên phù hợp gần bạn nhất. Số tiền sẽ được
-                hoàn về ví nếu chưa có người nhận ca
+                {paymentProvider === 'CASH'
+                  ? 'Hệ thống tự động gửi yêu cầu tới nhân viên phù hợp gần bạn nhất. Bạn thanh toán tiền mặt trực tiếp khi nhân viên hoàn tất ca'
+                  : 'Hệ thống tự động gửi yêu cầu tới nhân viên phù hợp gần bạn nhất. Số tiền sẽ được hoàn về ví nếu chưa có người nhận ca'}
               </span>
             </div>
 
@@ -703,7 +741,11 @@ export function BookingPage() {
               <div className="rounded-[12px] border border-accent-border bg-accent-soft p-4 space-y-2 text-[13px] text-accent-ink">
                 <div className="flex items-center gap-2 font-medium">
                   <CheckCircle2 size={16} strokeWidth={1.5} />
-                  <span>Thanh toán và đặt lịch thành công</span>
+                  <span>
+                    {paymentProvider === 'CASH'
+                      ? 'Đặt lịch thành công'
+                      : 'Thanh toán và đặt lịch thành công'}
+                  </span>
                 </div>
                 <p className="leading-[1.55] text-ink-secondary">{bookingSuccess}</p>
               </div>
@@ -732,10 +774,14 @@ export function BookingPage() {
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <h2 id="wallet-payment-title" className="text-[18px] font-semibold text-ink">
-                      Xác nhận thanh toán bằng ví
+                      {paymentProvider === 'CASH'
+                        ? 'Xác nhận đặt lịch trả tiền mặt'
+                        : 'Xác nhận thanh toán bằng ví'}
                     </h2>
                     <p className="mt-1 text-[13px] text-ink-muted">
-                      Số tiền sẽ được trừ khỏi ví sau khi bạn xác nhận
+                      {paymentProvider === 'CASH'
+                        ? 'Không trừ ví lúc đặt — bạn thanh toán tiền mặt khi hoàn tất ca'
+                        : 'Số tiền sẽ được trừ khỏi ví sau khi bạn xác nhận'}
                     </p>
                   </div>
                   <button
@@ -765,7 +811,9 @@ export function BookingPage() {
                     </span>
                   </div>
                   <div className="flex justify-between border-t border-hairline pt-3">
-                    <span className="font-medium text-ink">Thanh toán</span>
+                    <span className="font-medium text-ink">
+                      {paymentProvider === 'CASH' ? 'Thu khi xong ca' : 'Thanh toán'}
+                    </span>
                     <span className="font-mono text-[18px] font-semibold text-accent-ink">
                       {formatVnd(totalAmount)}
                     </span>
@@ -796,7 +844,11 @@ export function BookingPage() {
                     disabled={submittingBooking}
                     className="h-11 rounded-[9px] bg-accent text-[14px] font-semibold text-white disabled:opacity-60"
                   >
-                    {submittingBooking ? 'Đang xử lý...' : 'Xác nhận thanh toán'}
+                    {submittingBooking
+                      ? 'Đang xử lý...'
+                      : paymentProvider === 'CASH'
+                        ? 'Xác nhận đặt lịch'
+                        : 'Xác nhận thanh toán'}
                   </button>
                 </div>
               </div>

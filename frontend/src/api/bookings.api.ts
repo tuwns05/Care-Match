@@ -11,6 +11,7 @@ export interface Booking {
   endTime: string;
   serviceAddress: string;
   totalAmount: string | number;
+  paymentProvider?: 'WALLET' | 'CASH' | 'PAYOS' | 'MOCK';
   paymentStatus?: string;
   cancelReason?: string | null;
   checkedInAt?: string | null;
@@ -50,7 +51,7 @@ export interface CreateBookingInput {
   serviceLon: number;
   promotionCode?: string;
   totalAmount: number;
-  paymentProvider: 'WALLET';
+  paymentProvider: 'WALLET' | 'CASH';
 }
 
 export const bookingsApi = {
@@ -81,8 +82,8 @@ export const bookingsApi = {
   checkIn: (bookingId: string) =>
     apiRequest<Booking>(`/bookings/${bookingId}/check-in`, { method: 'POST', body: {} }),
   checkOut: (bookingId: string) =>
-    apiRequest<{ booking: Booking; settlement: { caregiverAmount: number; platformAmount: number } }>(
-      `/bookings/${bookingId}/check-out`,
-      { method: 'POST', body: {} },
-    ),
+    apiRequest<{
+      booking: Booking;
+      settlement: { caregiverAmount: number; platformAmount: number } | null;
+    }>(`/bookings/${bookingId}/check-out`, { method: 'POST', body: {} }),
 };

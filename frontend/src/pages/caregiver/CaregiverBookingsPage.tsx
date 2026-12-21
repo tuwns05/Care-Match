@@ -177,7 +177,9 @@ export function CaregiverBookingsPage() {
       } else {
         const result = await bookingsApi.checkOut(booking.id);
         setSuccess(
-          `Đã hoàn tất ca. Thu nhập cộng vào ví: ${formatVnd(result.settlement.caregiverAmount)}`,
+          booking.paymentProvider === 'CASH' || !result.settlement
+            ? `Đã hoàn tất ca và xác nhận thu ${formatVnd(Number(booking.totalAmount))} tiền mặt`
+            : `Đã hoàn tất ca. Thu nhập cộng vào ví: ${formatVnd(result.settlement.caregiverAmount)}`,
         );
         setActiveTab('history');
       }
@@ -291,6 +293,11 @@ export function CaregiverBookingsPage() {
                               #{booking.id.slice(0, 8)}
                             </span>
                             <StatusDot status={booking.status} />
+                            {booking.paymentProvider === 'CASH' && (
+                              <span className="rounded-[6px] border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                                Thu tiền mặt
+                              </span>
+                            )}
                           </div>
                           <p className="flex items-center gap-2 font-mono text-[13px] tabular-nums text-ink-secondary">
                             <Clock size={15} strokeWidth={1.5} className="shrink-0 text-ink-muted" />
@@ -420,6 +427,11 @@ export function CaregiverBookingsPage() {
                               #{booking.id.slice(0, 8)}
                             </span>
                             <StatusDot status={booking.status} />
+                            {booking.paymentProvider === 'CASH' && (
+                              <span className="rounded-[6px] border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                                Thu tiền mặt
+                              </span>
+                            )}
                           </div>
                           <p className="flex items-center gap-2 font-mono text-[13px] tabular-nums text-ink-secondary">
                             <Clock size={15} strokeWidth={1.5} className="shrink-0 text-ink-muted" />
@@ -482,7 +494,9 @@ export function CaregiverBookingsPage() {
                               onClick={() => void handleShiftAction(booking, 'checkOut')}
                               className="inline-flex h-9 items-center gap-2 rounded-[8px] bg-accent px-4 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover disabled:opacity-60"
                             >
-                              Hoàn tất ca
+                              {booking.paymentProvider === 'CASH'
+                                ? 'Hoàn tất & đã thu tiền mặt'
+                                : 'Hoàn tất ca'}
                             </button>
                             <button
                               type="button"
@@ -559,6 +573,11 @@ export function CaregiverBookingsPage() {
                             #{booking.id.slice(0, 8)}
                           </span>
                           <StatusDot status={booking.status} />
+                          {booking.paymentProvider === 'CASH' && booking.paymentStatus === 'PAID' && (
+                            <span className="rounded-[6px] border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                              Tiền mặt · Đã thu
+                            </span>
+                          )}
                         </div>
                         <p className="font-mono text-[13px] tabular-nums text-ink-secondary">
                           {formatShiftRange(booking.startTime, booking.endTime)}

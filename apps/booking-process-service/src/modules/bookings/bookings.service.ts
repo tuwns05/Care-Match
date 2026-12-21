@@ -432,12 +432,13 @@ export class BookingsService {
       return this.inviteNextCandidate(booking, booking.currentCandidateIndex + 1);
     }
 
-    // Accepted: check whether booking is already paid (WALLET) or awaits payment (PAYOS/MOCK)
+    // Accepted: WALLET (prepaid) and CASH (pay on completion) go straight to CONFIRMED
+    const isCash = booking.paymentProvider === 'CASH';
     const isAlreadyPaid =
       booking.paymentStatus === 'PAID' ||
       (booking.paymentProvider === 'WALLET' && booking.currentInvitedCaregiverId === null);
 
-    if (isAlreadyPaid) {
+    if (isAlreadyPaid || isCash) {
       if (booking.scheduleId) {
         await this.schedulingClient.confirm(booking.id, caregiverId);
       }
@@ -448,7 +449,7 @@ export class BookingsService {
         .set({
           caregiverId,
           status: BookingStatus.CONFIRMED,
-          paymentStatus: 'PAID',
+          paymentStatus: isCash ? 'UNPAID' : 'PAID',
           currentInvitedCaregiverId: null,
         })
         .where('id = :id', { id: booking.id })
@@ -470,14 +471,18 @@ export class BookingsService {
         BookingStatus.WAITING_CAREGIVER,
         BookingStatus.CONFIRMED,
         caregiverId,
-        'Nhân viên nhận ca (đã thanh toán ví)',
+        isCash
+          ? 'Nhân viên nhận ca (thanh toán tiền mặt sau ca)'
+          : 'Nhân viên nhận ca (đã thanh toán ví)',
       );
 
       await this.notificationClient.sendNotification({
         userId: booking.customerId,
         type: 'BOOKING_CONFIRMED',
         title: 'Đã có nhân viên nhận ca của bạn',
-        body: 'Đơn đặt lịch đã được xác nhận.',
+        body: isCash
+          ? 'Đơn đặt lịch đã được xác nhận. Bạn sẽ thanh toán tiền mặt khi hoàn tất ca.'
+          : 'Đơn đặt lịch đã được xác nhận.',
         payload: { bookingId: booking.id, caregiverId },
       });
 
@@ -849,6 +854,63 @@ export class BookingsService {
         'Không tìm thấy lịch khám được giao cho bạn',
       );
     }
+    if (booking.paymentProvider === 'CASH') {
+      if (
+        booking.status !== BookingStatus.IN_PROGRESS &&
+        booking.status !== BookingStatus.COMPLETED
+      ) {
+        throw new AppException(
+          HttpStatus.CONFLICT,
+          'BOOKING_CANNOT_CHECK_OUT',
+          'Chỉ có thể hoàn tất lịch khám đang thực hiện',
+        );
+      }
+
+      await this.paymentClient.createPayment(
+        booking.id,
+        booking.customerId,
+        Number(booking.totalAmount),
+        'CASH',
+      );
+
+      if (booking.status === BookingStatus.IN_PROGRESS) {
+        const now = new Date();
+        const result = await this.bookingRepo.update(
+          { id, caregiverId, status: BookingStatus.IN_PROGRESS },
+          { status: BookingStatus.COMPLETED, paymentStatus: 'PAID', checkedOutAt: now },
+        );
+        if (!result.affected) {
+          throw new AppException(
+            HttpStatus.CONFLICT,
+            'BOOKING_STATUS_CONFLICT',
+            'Trạng thái lịch khám vừa được thay đổi',
+          );
+        }
+        booking.status = BookingStatus.COMPLETED;
+        booking.paymentStatus = 'PAID';
+        booking.checkedOutAt = now;
+        await this.recordHistory(
+          booking.id,
+          BookingStatus.IN_PROGRESS,
+          BookingStatus.COMPLETED,
+          caregiverId,
+          'Nhân viên hoàn tất ca và đã thu tiền mặt',
+        );
+        await this.notificationClient.sendNotification({
+          userId: booking.customerId,
+          type: 'BOOKING_COMPLETED',
+          title: 'Ca chăm sóc đã hoàn tất',
+          body: 'Cảm ơn bạn đã sử dụng dịch vụ Care Match.',
+          payload: { bookingId: booking.id },
+        });
+      } else if (booking.paymentStatus !== 'PAID') {
+        await this.bookingRepo.update({ id, caregiverId }, { paymentStatus: 'PAID' });
+        booking.paymentStatus = 'PAID';
+      }
+
+      return { booking, settlement: null };
+    }
+
     if (booking.status === BookingStatus.IN_PROGRESS) {
       const now = new Date();
       const result = await this.bookingRepo.update(

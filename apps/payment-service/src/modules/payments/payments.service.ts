@@ -25,6 +25,24 @@ export class PaymentsService {
     if (provider === 'WALLET') {
       return this.walletService.payForBooking(dto.customerId, dto.bookingId, dto.amount);
     }
+    if (provider === 'CASH') {
+      const transactionRef = `CASH-${dto.bookingId}`;
+      const existing = await this.paymentRepo.findOne({ where: { transactionRef } });
+      if (existing) {
+        return existing;
+      }
+      const payment = this.paymentRepo.create({
+        bookingId: dto.bookingId,
+        customerId: dto.customerId,
+        amount: String(dto.amount),
+        provider: 'CASH',
+        transactionRef,
+        paymentUrl: null,
+        status: 'COMPLETED',
+        providerPayload: { collectedOnSite: true },
+      });
+      return this.paymentRepo.save(payment);
+    }
     if (provider === 'MOCK') {
       const result = await this.mockProvider.createPaymentUrl({
         bookingId: dto.bookingId,
