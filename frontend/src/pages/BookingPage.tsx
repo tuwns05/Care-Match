@@ -91,7 +91,11 @@ export function BookingPage() {
   const [checkingPromo, setCheckingPromo] = useState(false);
 
   const [submittingBooking, setSubmittingBooking] = useState(false);
-  const [bookingSuccess, setBookingSuccess] = useState<string | null>(null);
+  const [bookingResult, setBookingResult] = useState<{
+    message: string;
+    noCaregiver: boolean;
+    provider: 'WALLET' | 'CASH';
+  } | null>(null);
   const [paymentProvider, setPaymentProvider] = useState<'WALLET' | 'CASH'>('WALLET');
   const [showPaymentConfirm, setShowPaymentConfirm] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
@@ -231,7 +235,7 @@ export function BookingPage() {
   const confirmWalletPayment = async () => {
     if (!selectedService || !selectedPatient) return;
     setSubmittingBooking(true);
-    setBookingSuccess(null);
+    setBookingResult(null);
     setError(null);
     setPaymentError(null);
     try {
@@ -251,11 +255,19 @@ export function BookingPage() {
         totalAmount,
         paymentProvider,
       });
-      setBookingSuccess(
-        paymentProvider === 'CASH'
-          ? `Đặt lịch thành công. Mã đơn #${booking.id.slice(0, 8).toUpperCase()} đang chờ nhân viên nhận lịch. Bạn sẽ thanh toán tiền mặt khi hoàn tất ca`
-          : `Thanh toán ví thành công. Mã đơn #${booking.id.slice(0, 8).toUpperCase()} đang chờ nhân viên nhận lịch`,
-      );
+      const shortCode = booking.id.slice(0, 8).toUpperCase();
+      const noCaregiver = booking.status === 'NO_CAREGIVER_AVAILABLE';
+      setBookingResult({
+        noCaregiver,
+        provider: paymentProvider,
+        message: noCaregiver
+          ? paymentProvider === 'CASH'
+            ? `Đã lưu đơn #${shortCode} nhưng hiện chưa có nhân viên khai ca rảnh phù hợp khung giờ này. Chưa phát sinh thu tiền`
+            : `Đơn #${shortCode} chưa tìm được nhân viên phù hợp khung giờ này. Tiền thanh toán sẽ được hoàn về ví`
+          : paymentProvider === 'CASH'
+            ? `Đặt lịch thành công. Mã đơn #${shortCode} đang chờ nhân viên nhận lịch. Bạn sẽ thanh toán tiền mặt khi hoàn tất ca`
+            : `Thanh toán ví thành công. Mã đơn #${shortCode} đang chờ nhân viên nhận lịch`,
+      });
       setShowPaymentConfirm(false);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Không thể thanh toán và tạo đơn';
@@ -737,17 +749,35 @@ export function BookingPage() {
               </span>
             </div>
 
-            {bookingSuccess && (
-              <div className="rounded-[12px] border border-accent-border bg-accent-soft p-4 space-y-2 text-[13px] text-accent-ink">
+            {bookingResult && (
+              <div
+                className={`rounded-[12px] border p-4 space-y-2 text-[13px] ${
+                  bookingResult.noCaregiver
+                    ? 'border-amber-200 bg-amber-50 text-amber-900'
+                    : 'border-accent-border bg-accent-soft text-accent-ink'
+                }`}
+              >
                 <div className="flex items-center gap-2 font-medium">
-                  <CheckCircle2 size={16} strokeWidth={1.5} />
+                  {bookingResult.noCaregiver ? (
+                    <Info size={16} strokeWidth={1.5} />
+                  ) : (
+                    <CheckCircle2 size={16} strokeWidth={1.5} />
+                  )}
                   <span>
-                    {paymentProvider === 'CASH'
-                      ? 'Đặt lịch thành công'
-                      : 'Thanh toán và đặt lịch thành công'}
+                    {bookingResult.noCaregiver
+                      ? 'Chưa có nhân viên khả dụng'
+                      : bookingResult.provider === 'CASH'
+                        ? 'Đặt lịch thành công'
+                        : 'Thanh toán và đặt lịch thành công'}
                   </span>
                 </div>
-                <p className="leading-[1.55] text-ink-secondary">{bookingSuccess}</p>
+                <p className="leading-[1.55] text-ink-secondary">{bookingResult.message}</p>
+                <Link
+                  to="/bookings"
+                  className="inline-flex font-medium text-accent-ink hover:underline"
+                >
+                  Xem lịch đã đặt
+                </Link>
               </div>
             )}
           </div>

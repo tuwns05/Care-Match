@@ -1,5 +1,6 @@
 import {
   CalendarPlus,
+  ClipboardList,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -35,6 +36,7 @@ export function AppShell() {
   if (user?.role === 'CUSTOMER') {
     roleNavItems.push(
       { to: '/booking', label: 'Đặt lịch', icon: CalendarPlus },
+      { to: '/bookings', label: 'Lịch đã đặt', icon: ClipboardList },
       { to: '/patients', label: 'Hồ sơ chăm sóc', icon: Users },
       { to: '/wallet', label: 'Ví tiền', icon: WalletCards },
     );

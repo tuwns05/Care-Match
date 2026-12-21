@@ -14,6 +14,7 @@ const STATUS_MAP: Record<string, { label: string; tone: StatusTone }> = {
   AVAILABLE: { label: 'Trống', tone: 'ok' },
   HELD: { label: 'Đang giữ', tone: 'warn' },
   BOOKED: { label: 'Đã chốt', tone: 'ok' },
+  SEARCHING_CAREGIVER: { label: 'Đang tìm nhân viên', tone: 'warn' },
   WAITING_CAREGIVER: { label: 'Chờ phản hồi', tone: 'warn' },
   PENDING_PAYMENT: { label: 'Chờ thanh toán', tone: 'warn' },
   CONFIRMED: { label: 'Đã xác nhận', tone: 'ok' },

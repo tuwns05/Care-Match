@@ -16,6 +16,7 @@ import { RegisterPage } from './pages/auth/RegisterPage';
 import { CaregiverBookingsPage } from './pages/caregiver/CaregiverBookingsPage';
 import { CaregiverProfilePage } from './pages/caregiver/CaregiverProfilePage';
 import { BookingPage } from './pages/BookingPage';
+import { CustomerBookingsPage } from './pages/customer/CustomerBookingsPage';
 import { PatientsPage } from './pages/customer/PatientsPage';
 import { HomePage } from './pages/HomePage';
 import { ServiceDetailPage } from './pages/ServiceDetailPage';
@@ -50,6 +51,14 @@ export default function App() {
               element={
                 <ProtectedRoute roles={['CUSTOMER']}>
                   <BookingPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/bookings"
+              element={
+                <ProtectedRoute roles={['CUSTOMER']}>
+                  <CustomerBookingsPage />
                 </ProtectedRoute>
               }
             />
