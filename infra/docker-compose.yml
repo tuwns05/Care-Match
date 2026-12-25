@@ -240,6 +240,11 @@ services:
       PAYMENT_DB_USER: ${PAYMENT_DB_USER:-payment_role}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-payment_example_password}
       BOOKING_PROCESS_SERVICE_URL: http://booking-process-service:3007
+      PAYOS_CLIENT_ID: ${PAYOS_CLIENT_ID:-}
+      PAYOS_API_KEY: ${PAYOS_API_KEY:-}
+      PAYOS_CHECKSUM_KEY: ${PAYOS_CHECKSUM_KEY:-}
+      PAYOS_API_URL: ${PAYOS_API_URL:-https://api-merchant.payos.vn}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev_jwt_access_secret_change_in_prod}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
     depends_on:
@@ -290,6 +295,7 @@ services:
       EMBEDDING_URL: http://embedding:8080
       EMBEDDING_TIMEOUT_MS: ${EMBEDDING_TIMEOUT_MS:-5000}
       MATCHING_MODE: ${MATCHING_MODE:-qdrant}
+      AUTH_SERVICE_URL: http://auth-service:3001
       PROFILE_SERVICE_URL: http://profile-service:3002
       CATALOG_SERVICE_URL: http://catalog-service:3003
       SCHEDULING_SERVICE_URL: http://scheduling-service:3004
