@@ -1,4 +1,4 @@
-import { Clock, FileText, MapPin, RefreshCcw, User } from 'lucide-react';
+import { Clock, FileText, MapPin, Phone, RefreshCcw, Star, User, UserCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { bookingsApi, type Booking } from '../../api/bookings.api';
@@ -11,7 +11,7 @@ import { catalogApi } from '../../api/catalog.api';
 import { ApiError } from '../../api/client';
 import { profileApi } from '../../api/profile.api';
 import { StatusDot } from '../../components/StatusDot';
-import { formatVnd, type CareService, type Patient } from '../../types';
+import { formatVnd, SPECIALTY_LABELS, type CareService, type Patient } from '../../types';
 
 type BookingFilter = 'all' | 'active' | 'history';
 
@@ -348,6 +348,55 @@ export function CustomerBookingsPage() {
                     <span>{booking.serviceAddress}</span>
                   </p>
                 </div>
+
+                {booking.assignedCaregiver && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-accent-border bg-accent-soft/50 px-3.5 py-3">
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="flex items-center gap-1.5 text-[12px] font-medium text-accent-ink">
+                        <UserCheck size={14} strokeWidth={1.75} className="shrink-0" />
+                        <span>Nhân viên phụ trách</span>
+                      </p>
+                      <p className="text-[14px] font-medium text-ink">
+                        {booking.assignedCaregiver.fullName || 'Nhân viên chăm sóc'}
+                        {booking.assignedCaregiver.major && (
+                          <span className="font-normal text-ink-secondary">
+                            {' '}
+                            · {SPECIALTY_LABELS[booking.assignedCaregiver.major]}
+                          </span>
+                        )}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[12px] text-ink-secondary">
+                        {booking.assignedCaregiver.department && (
+                          <span>{booking.assignedCaregiver.department}</span>
+                        )}
+                        {booking.assignedCaregiver.experienceYears != null && (
+                          <span className="font-mono tabular-nums">
+                            {booking.assignedCaregiver.experienceYears} năm kinh nghiệm
+                          </span>
+                        )}
+                        {booking.assignedCaregiver.ratingCount > 0 && (
+                          <span className="inline-flex items-center gap-1 font-mono tabular-nums text-ink">
+                            <Star size={12} className="fill-amber-400 text-amber-400" />
+                            <span>{booking.assignedCaregiver.ratingAvg.toFixed(1)}</span>
+                            <span className="text-ink-muted">
+                              ({booking.assignedCaregiver.ratingCount})
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {booking.assignedCaregiver.phone && (
+                      <a
+                        href={`tel:${booking.assignedCaregiver.phone}`}
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[8px] border border-hairline-strong bg-page px-3 font-mono text-[13px] tabular-nums text-ink transition-colors hover:bg-surface"
+                      >
+                        <Phone size={14} strokeWidth={1.5} className="text-accent-ink" />
+                        <span>{booking.assignedCaregiver.phone}</span>
+                      </a>
+                    )}
+                  </div>
+                )}
 
                 {booking.symptomNote && (
                   <div className="rounded-[10px] border border-hairline bg-surface px-3.5 py-2.5">

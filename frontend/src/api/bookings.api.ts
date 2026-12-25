@@ -1,11 +1,24 @@
 import { apiRequest } from './client';
 
+export interface AssignedCaregiver {
+  userId: string;
+  fullName: string | null;
+  phone: string | null;
+  avatarUrl: string | null;
+  major: 'DOCTOR' | 'NURSE' | 'THERAPIST' | 'CAREGIVER' | null;
+  department: string | null;
+  experienceYears: number | null;
+  ratingAvg: number;
+  ratingCount: number;
+}
+
 export interface Booking {
   id: string;
   customerId: string;
   patientId: string;
   serviceId: string;
   caregiverId: string | null;
+  assignedCaregiver?: AssignedCaregiver | null;
   symptomNote?: string;
   startTime: string;
   endTime: string;
