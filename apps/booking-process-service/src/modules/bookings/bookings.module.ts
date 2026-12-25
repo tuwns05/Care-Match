@@ -2,6 +2,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { InternalHttpModule } from '@app/http-client';
+import { AuthClient } from '../../clients/auth.client';
 import { CatalogClient } from '../../clients/catalog.client';
 import { NotificationClient } from '../../clients/notification.client';
 import { PaymentClient } from '../../clients/payment.client';
@@ -33,6 +34,7 @@ import { BOOKING_TIMEOUTS_QUEUE, BookingTimeoutsService } from './timeouts/booki
     SchedulingClient,
     PaymentClient,
     NotificationClient,
+    AuthClient,
   ],
 })
 export class BookingsModule {}

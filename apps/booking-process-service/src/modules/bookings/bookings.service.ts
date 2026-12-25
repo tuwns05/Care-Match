@@ -1,11 +1,13 @@
-import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AppException, createPaginatedResult } from '@app/common';
-import { BookingStatus, JwtUserPayload, Role } from '@app/contracts';
+import { BookingStatus, JwtUserPayload, Role, Specialty } from '@app/contracts';
+import { AuthClient } from '../../clients/auth.client';
 import { CatalogClient } from '../../clients/catalog.client';
 import { NotificationClient } from '../../clients/notification.client';
 import { PaymentClient } from '../../clients/payment.client';
+import { CaregiverIndexItem, ProfileClient } from '../../clients/profile.client';
 import { SchedulingClient } from '../../clients/scheduling.client';
 import { MATCHING_PORT, MatchingPort } from '../matching/matching.port';
 import { CriticalKeywordsChecker } from '../matching/safety/critical-keywords';
@@ -24,6 +26,18 @@ import { BookingTimeoutsService } from './timeouts/booking-timeouts.queue';
 
 const DEFAULT_MAX_RADIUS_KM = 25;
 
+export interface AssignedCaregiverInfo {
+  userId: string;
+  fullName: string | null;
+  phone: string | null;
+  avatarUrl: string | null;
+  major: Specialty | null;
+  department: string | null;
+  experienceYears: number | null;
+  ratingAvg: number;
+  ratingCount: number;
+}
+
 @Injectable()
 export class BookingsService {
   private readonly logger = new Logger(BookingsService.name);
@@ -41,7 +55,75 @@ export class BookingsService {
     private readonly paymentClient: PaymentClient,
     private readonly notificationClient: NotificationClient,
     private readonly timeoutsService: BookingTimeoutsService,
+    @Optional() private readonly profileClient?: ProfileClient,
+    @Optional() private readonly authClient?: AuthClient,
   ) {}
+
+  private async resolveAssignedCaregivers(
+    caregiverIds: string[],
+  ): Promise<Map<string, AssignedCaregiverInfo>> {
+    const uniqueIds = Array.from(new Set(caregiverIds.filter(Boolean)));
+    const result = new Map<string, AssignedCaregiverInfo>();
+    if (uniqueIds.length === 0) {
+      return result;
+    }
+
+    const profileMap = new Map<string, CaregiverIndexItem>();
+    if (this.profileClient) {
+      try {
+        const feed = await this.profileClient.fetchCaregiverIndexFeed();
+        for (const item of feed.items) {
+          profileMap.set(item.userId, item);
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Unable to load caregiver profiles for booking enrichment: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    const authSummaries = new Map<
+      string,
+      { fullName: string | null; phone: string | null; avatarUrl: string | null }
+    >();
+    if (this.authClient) {
+      const settled = await Promise.allSettled(
+        uniqueIds.map((id) => this.authClient!.getUserSummary(id)),
+      );
+      settled.forEach((entry, index) => {
+        if (entry.status === 'fulfilled' && entry.value) {
+          authSummaries.set(uniqueIds[index], {
+            fullName: entry.value.fullName,
+            phone: entry.value.phone,
+            avatarUrl: entry.value.avatarUrl,
+          });
+        }
+      });
+    }
+
+    for (const caregiverId of uniqueIds) {
+      const profile = profileMap.get(caregiverId);
+      const auth = authSummaries.get(caregiverId);
+      if (!profile && !auth) {
+        continue;
+      }
+      result.set(caregiverId, {
+        userId: caregiverId,
+        fullName: auth?.fullName ?? null,
+        phone: auth?.phone ?? null,
+        avatarUrl: auth?.avatarUrl ?? null,
+        major: profile?.major ?? null,
+        department: profile?.department ?? null,
+        experienceYears: profile != null ? Number(profile.experienceYears) : null,
+        ratingAvg: profile != null ? Number(profile.ratingAvg) || 0 : 0,
+        ratingCount: profile != null ? Number(profile.ratingCount) || 0 : 0,
+      });
+    }
+
+    return result;
+  }
 
   private async recordHistory(
     bookingId: string,
@@ -323,7 +405,14 @@ export class BookingsService {
     }
 
     const [items, total] = await qb.getManyAndCount();
-    return createPaginatedResult(items, total, query.page, query.limit);
+    const caregiverMap = await this.resolveAssignedCaregivers(
+      items.map((item) => item.caregiverId).filter((id): id is string => Boolean(id)),
+    );
+    const enriched = items.map((item) => ({
+      ...item,
+      assignedCaregiver: item.caregiverId ? caregiverMap.get(item.caregiverId) ?? null : null,
+    }));
+    return createPaginatedResult(enriched, total, query.page, query.limit);
   }
 
   async listPendingInvitations(caregiverId: string) {
@@ -367,8 +456,15 @@ export class BookingsService {
       where: { bookingId: booking.id },
       order: { createdAt: 'ASC' },
     });
+    const caregiverMap = booking.caregiverId
+      ? await this.resolveAssignedCaregivers([booking.caregiverId])
+      : new Map<string, AssignedCaregiverInfo>();
 
-    return { ...booking, history };
+    return {
+      ...booking,
+      assignedCaregiver: booking.caregiverId ? caregiverMap.get(booking.caregiverId) ?? null : null,
+      history,
+    };
   }
 
   async getInternalBookingSummary(id: string) {

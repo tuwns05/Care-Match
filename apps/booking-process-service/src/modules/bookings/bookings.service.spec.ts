@@ -1,8 +1,10 @@
 import { Repository } from 'typeorm';
 import { BookingStatus, MatchMode, Role } from '@app/contracts';
+import { AuthClient } from '../../clients/auth.client';
 import { CatalogClient } from '../../clients/catalog.client';
 import { NotificationClient } from '../../clients/notification.client';
 import { PaymentClient } from '../../clients/payment.client';
+import { ProfileClient } from '../../clients/profile.client';
 import { SchedulingClient } from '../../clients/scheduling.client';
 import { MatchingPort } from '../matching/matching.port';
 import { CriticalKeywordsChecker } from '../matching/safety/critical-keywords';
@@ -236,5 +238,89 @@ describe('BookingsService (CASH flow)', () => {
     expect(result.settlement).toBeNull();
     expect(result.booking.status).toBe(BookingStatus.COMPLETED);
     expect(result.booking.paymentStatus).toBe('PAID');
+  });
+
+  it('enriches assignedCaregiver on listBookings only when caregiverId is set', async () => {
+    const confirmed = {
+      id: 'b-confirmed',
+      customerId: 'cust-1',
+      caregiverId: 'cg-1',
+      status: BookingStatus.CONFIRMED,
+    } as BookingEntity;
+    const waiting = {
+      id: 'b-waiting',
+      customerId: 'cust-1',
+      caregiverId: null,
+      status: BookingStatus.WAITING_CAREGIVER,
+    } as BookingEntity;
+
+    const listQb = {
+      orderBy: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getManyAndCount: jest.fn().mockResolvedValue([[confirmed, waiting], 2]),
+    };
+    bookingRepo.createQueryBuilder.mockReturnValue(listQb);
+
+    const profileClient = {
+      fetchCaregiverIndexFeed: jest.fn().mockResolvedValue({
+        count: 1,
+        items: [
+          {
+            id: 'profile-1',
+            userId: 'cg-1',
+            major: 'NURSE',
+            department: 'Điều dưỡng chuyên môn',
+            experienceYears: 4,
+            ratingAvg: 4.8,
+            ratingCount: 12,
+          },
+        ],
+      }),
+    };
+    const authClient = {
+      getUserSummary: jest.fn().mockResolvedValue({
+        id: 'cg-1',
+        fullName: 'Trần Thị Hoa',
+        phone: '0909888777',
+        avatarUrl: null,
+        role: 'CAREGIVER',
+        status: 'ACTIVE',
+      }),
+    };
+
+    const serviceWithClients = new BookingsService(
+      bookingRepo as unknown as Repository<BookingEntity>,
+      historyRepo as unknown as Repository<BookingStatusHistoryEntity>,
+      matchingPort,
+      criticalKeywordsChecker,
+      catalogClient as unknown as CatalogClient,
+      schedulingClient as unknown as SchedulingClient,
+      paymentClient as unknown as PaymentClient,
+      notificationClient as unknown as NotificationClient,
+      timeoutsService as unknown as BookingTimeoutsService,
+      profileClient as unknown as ProfileClient,
+      authClient as unknown as AuthClient,
+    );
+
+    const page = await serviceWithClients.listBookings('cust-1', Role.CUSTOMER, {
+      page: 1,
+      limit: 20,
+    });
+
+    expect(page.items[0].assignedCaregiver).toEqual({
+      userId: 'cg-1',
+      fullName: 'Trần Thị Hoa',
+      phone: '0909888777',
+      avatarUrl: null,
+      major: 'NURSE',
+      department: 'Điều dưỡng chuyên môn',
+      experienceYears: 4,
+      ratingAvg: 4.8,
+      ratingCount: 12,
+    });
+    expect(page.items[1].assignedCaregiver).toBeNull();
   });
 });
