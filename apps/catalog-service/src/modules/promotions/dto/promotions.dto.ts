@@ -10,6 +10,8 @@ export class ValidatePromotionQueryDto {
 }
 
 export class CreatePromotionDto {
+  @IsOptional() @IsBoolean() oncePerCustomer?: boolean;
+
   @ApiProperty({ example: 'WELCOME50K' })
   @IsString()
   @IsNotEmpty()

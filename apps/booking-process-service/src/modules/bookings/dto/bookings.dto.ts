@@ -1,12 +1,18 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsInt,
+  IsArray,
+  ArrayMaxSize,
+  ArrayUnique,
   IsBoolean,
   IsEnum,
   IsIn,
   IsISO8601,
   IsNotEmpty,
   IsNumber,
+  Min,
+  Max,
   IsOptional,
   IsString,
   IsUUID,
@@ -14,7 +20,24 @@ import {
 import { PaginationQueryDto } from '@app/common';
 import { BookingStatus } from '@app/contracts';
 
+export class SearchChoice {
+  @IsIn(['wait', 'schedule']) action: 'wait' | 'schedule';
+  @IsOptional() @IsISO8601() startTime?: string;
+}
 export class CreateBookingDto {
+  @IsOptional() @IsBoolean() asap?: boolean;
+  @IsOptional() @IsUUID() preferredId?: string;
+  @IsOptional() @IsBoolean() fallback?: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(53) weeks?: number;
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(7)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  offsets?: number[];
+
   @ApiProperty({ example: '11111111-1111-4111-8111-111111111111' })
   @IsUUID()
   patientId: string;
@@ -44,11 +67,15 @@ export class CreateBookingDto {
   @ApiProperty({ example: 10.776889 })
   @Type(() => Number)
   @IsNumber()
+  @Min(-90)
+  @Max(90)
   serviceLat: number;
 
   @ApiProperty({ example: 106.700806 })
   @Type(() => Number)
   @IsNumber()
+  @Min(-180)
+  @Max(180)
   serviceLon: number;
 
   @ApiPropertyOptional({ example: 'WELCOME50K' })
@@ -76,6 +103,11 @@ export class ListBookingsQueryDto extends PaginationQueryDto {
 }
 
 export class RespondInvitationDto {
+  @IsOptional() @IsInt() @Min(1) offerVersion?: number;
+  @IsOptional()
+  @IsBoolean()
+  fromBoard?: boolean;
+
   @ApiProperty({ example: true })
   @IsBoolean()
   accepted: boolean;
@@ -91,6 +123,18 @@ export class CancelBookingDto {
   @IsString()
   @IsNotEmpty()
   reason: string;
+}
+
+export class ArrivalDto {
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  lat: number;
+
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  lon: number;
 }
 
 export class CheckInOutDto {

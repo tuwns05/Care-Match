@@ -9,6 +9,8 @@ export class WalletEntity extends BaseEntity {
 
   @Column({ name: 'balance', type: 'bigint', default: 0 })
   balance: string;
+  @Column({ type: 'bigint', default: 0 })
+  debt: string;
 
   @Column({ name: 'currency', type: 'varchar', length: 3, default: 'VND' })
   currency: string;

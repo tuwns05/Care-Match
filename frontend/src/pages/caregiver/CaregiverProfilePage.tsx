@@ -1,13 +1,4 @@
-import {
-  CheckCircle2,
-  ImagePlus,
-  Loader2,
-  MapPin,
-  Plus,
-  RefreshCw,
-  ScanLine,
-  Trash2,
-} from 'lucide-react';
+import { CheckCircle2, ImagePlus, Loader2, Plus, RefreshCw, ScanLine, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { catalogApi } from '../../api/catalog.api';
@@ -27,11 +18,7 @@ import {
   type Specialty,
 } from '../../types';
 
-const DEFAULT_OPERATING_AREA = {
-  baseAddress: 'Gia Lai',
-  baseLat: 13.983333,
-  baseLon: 108.0,
-} as const;
+import { LocationFields } from '../../components/LocationFields';
 
 function suggestCertCodeByMajor(major: Specialty): string {
   switch (major) {
@@ -93,6 +80,8 @@ interface CertScanState {
 
 export function CaregiverProfilePage() {
   const shellContext = useOutletContext<CaregiverShellContext | undefined>();
+  const [point, setPoint] = useState({ lat: '', lon: '' });
+  const [baseAddress, setBaseAddress] = useState('');
   const [profile, setProfile] = useState<CaregiverProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -156,6 +145,8 @@ export function CaregiverProfilePage() {
       .then((res) => {
         if (!active) return;
         setProfile(res);
+        setPoint({ lat: String(res.baseLat), lon: String(res.baseLon) });
+        setBaseAddress(res.baseAddress);
         setMajor(res.major);
         setExperienceYears(res.experienceYears);
         setSkillsDescription(res.skillsDescription ?? '');
@@ -276,9 +267,9 @@ export function CaregiverProfilePage() {
       experienceYears: Number(experienceYears) || 0,
       skillsDescription: skillsDescription.trim(),
       certificates: normalizedCerts,
-      baseAddress: DEFAULT_OPERATING_AREA.baseAddress,
-      baseLat: DEFAULT_OPERATING_AREA.baseLat,
-      baseLon: DEFAULT_OPERATING_AREA.baseLon,
+      baseAddress: baseAddress.trim(),
+      baseLat: Number(point.lat),
+      baseLon: Number(point.lon),
     };
 
     try {
@@ -337,13 +328,13 @@ export function CaregiverProfilePage() {
       {profile?.status === 'APPROVED' && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-accent-border bg-accent-soft px-4 py-3">
           <p className="text-[14px] text-accent-ink">
-            Hồ sơ đã được duyệt. Khai báo ca rảnh để hệ thống tự động gửi lời mời nhận ca phù hợp
+            Hồ sơ đã được duyệt. Bạn có thể nhận ca phù hợp trong mục Đơn đặt trước.
           </p>
           <Link
             to="/caregiver/bookings"
             className="inline-flex h-9 shrink-0 items-center rounded-[8px] bg-accent px-3.5 text-[13px] font-medium text-white transition-colors hover:bg-accent-hover"
           >
-            Mở lịch rảnh & nhận ca
+            Mở ca của tôi
           </Link>
         </div>
       )}
@@ -493,9 +484,7 @@ export function CaregiverProfilePage() {
                         {svc.name}
                       </span>
                       {certLabel && (
-                        <span className="text-[11px] font-medium text-accent-ink">
-                          {certLabel}
-                        </span>
+                        <span className="text-[11px] font-medium text-accent-ink">{certLabel}</span>
                       )}
                     </div>
                     {svc.description && (
@@ -541,85 +530,71 @@ export function CaregiverProfilePage() {
             cần hoàn tất xác minh danh tính (eKYC) và mô tả rõ kinh nghiệm chăm sóc.
           </div>
         ) : (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <label className="text-[13px] font-medium text-ink">
-              Ảnh chứng chỉ hành nghề (CCHN)
-            </label>
-            <button
-              type="button"
-              onClick={() =>
-                setCertificates((prev) => [
-                  ...prev,
-                  {
-                    certCode: suggestCertCodeByMajor(major),
-                    certNumber: '',
-                    issuingAuthority: '',
-                    expiryDate: '2028-12-31',
-                    certImage: '',
-                  },
-                ])
-              }
-              className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-hairline bg-surface px-3 text-[13px] font-medium text-ink-secondary hover:text-ink"
-            >
-              <Plus size={14} strokeWidth={1.5} />
-              <span>Thêm chứng chỉ</span>
-            </button>
-          </div>
-
-          <p className="text-[12px] text-ink-muted">
-            Tải ảnh chụp rõ mặt trước chứng chỉ hành nghề. Hệ thống sẽ tự động đọc{' '}
-            <span className="font-medium text-ink">Số CCHN</span> và{' '}
-            <span className="font-medium text-ink">Nơi cấp</span> rồi đối chiếu trên cổng thông tin
-            y tế
-          </p>
-
           <div className="space-y-3">
-            {certificates.map((cert, idx) => {
-              const scan = scanStates[idx];
-              return (
-                <div
-                  key={idx}
-                  className="rounded-[14px] border border-hairline bg-surface p-4 space-y-3"
-                >
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-                    {/* Upload / Preview box */}
-                    <div className="w-full sm:w-44 shrink-0 space-y-2">
-                      {cert.certImage ? (
-                        <div className="relative overflow-hidden rounded-[10px] border border-hairline bg-page">
-                          <img
-                            src={cert.certImage}
-                            alt={`Ảnh CCHN ${idx + 1}`}
-                            className="h-44 w-full object-cover"
-                          />
-                          {scan?.scanning && (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-ink/60 text-white text-[12px] font-medium">
-                              <Loader2 size={18} className="animate-spin" />
-                              <span>Đang quét ảnh...</span>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <label className="flex h-44 cursor-pointer flex-col items-center justify-center gap-2 rounded-[10px] border border-dashed border-hairline-strong bg-page px-3 text-center transition-colors hover:border-accent">
-                          <ImagePlus size={22} className="text-ink-muted" />
-                          <span className="text-[12px] font-medium text-ink">
-                            Tải ảnh chứng chỉ CCHN
-                          </span>
-                          <span className="text-[11px] text-ink-muted">JPG, PNG, WebP</span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => void handleCertImageUpload(idx, e)}
-                            className="hidden"
-                          />
-                        </label>
-                      )}
+            <div className="flex items-center justify-between">
+              <label className="text-[13px] font-medium text-ink">
+                Ảnh chứng chỉ hành nghề (CCHN)
+              </label>
+              <button
+                type="button"
+                onClick={() =>
+                  setCertificates((prev) => [
+                    ...prev,
+                    {
+                      certCode: suggestCertCodeByMajor(major),
+                      certNumber: '',
+                      issuingAuthority: '',
+                      expiryDate: '2028-12-31',
+                      certImage: '',
+                    },
+                  ])
+                }
+                className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-hairline bg-surface px-3 text-[13px] font-medium text-ink-secondary hover:text-ink"
+              >
+                <Plus size={14} strokeWidth={1.5} />
+                <span>Thêm chứng chỉ</span>
+              </button>
+            </div>
 
-                      {cert.certImage && (
-                        <div className="flex items-center gap-1.5">
-                          <label className="inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1 rounded-[8px] border border-hairline bg-page px-2 text-[12px] font-medium text-ink-secondary hover:text-ink">
-                            <ImagePlus size={13} />
-                            <span>Đổi ảnh</span>
+            <p className="text-[12px] text-ink-muted">
+              Tải ảnh chụp rõ mặt trước chứng chỉ hành nghề. Hệ thống sẽ tự động đọc{' '}
+              <span className="font-medium text-ink">Số CCHN</span> và{' '}
+              <span className="font-medium text-ink">Nơi cấp</span> rồi đối chiếu trên cổng thông
+              tin y tế
+            </p>
+
+            <div className="space-y-3">
+              {certificates.map((cert, idx) => {
+                const scan = scanStates[idx];
+                return (
+                  <div
+                    key={idx}
+                    className="rounded-[14px] border border-hairline bg-surface p-4 space-y-3"
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                      {/* Upload / Preview box */}
+                      <div className="w-full sm:w-44 shrink-0 space-y-2">
+                        {cert.certImage ? (
+                          <div className="relative overflow-hidden rounded-[10px] border border-hairline bg-page">
+                            <img
+                              src={cert.certImage}
+                              alt={`Ảnh CCHN ${idx + 1}`}
+                              className="h-44 w-full object-cover"
+                            />
+                            {scan?.scanning && (
+                              <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-ink/60 text-white text-[12px] font-medium">
+                                <Loader2 size={18} className="animate-spin" />
+                                <span>Đang quét ảnh...</span>
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <label className="flex h-44 cursor-pointer flex-col items-center justify-center gap-2 rounded-[10px] border border-dashed border-hairline-strong bg-page px-3 text-center transition-colors hover:border-accent">
+                            <ImagePlus size={22} className="text-ink-muted" />
+                            <span className="text-[12px] font-medium text-ink">
+                              Tải ảnh chứng chỉ CCHN
+                            </span>
+                            <span className="text-[11px] text-ink-muted">JPG, PNG, WebP</span>
                             <input
                               type="file"
                               accept="image/*"
@@ -627,144 +602,161 @@ export function CaregiverProfilePage() {
                               className="hidden"
                             />
                           </label>
-                          <button
-                            type="button"
-                            disabled={scan?.scanning}
-                            onClick={() => void runOcrOnImage(idx, cert.certImage!)}
-                            className="inline-flex h-8 items-center justify-center gap-1 rounded-[8px] border border-hairline bg-page px-2 text-[12px] font-medium text-accent-ink hover:bg-accent-soft disabled:opacity-60"
-                            title="Quét lại số CCHN từ ảnh"
-                          >
-                            <RefreshCw
-                              size={13}
-                              className={scan?.scanning ? 'animate-spin' : ''}
-                            />
-                            <span>Quét lại</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                        )}
 
-                    {/* Extracted Fields */}
-                    <div className="flex-1 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
-                          <ScanLine size={14} className="text-accent-ink" />
-                          <span>Thông tin trích xuất từ ảnh</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setCertificates((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          aria-label="Xóa chứng chỉ"
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-muted hover:bg-status-err/10 hover:text-status-err"
-                        >
-                          <Trash2 size={15} strokeWidth={1.5} />
-                        </button>
+                        {cert.certImage && (
+                          <div className="flex items-center gap-1.5">
+                            <label className="inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1 rounded-[8px] border border-hairline bg-page px-2 text-[12px] font-medium text-ink-secondary hover:text-ink">
+                              <ImagePlus size={13} />
+                              <span>Đổi ảnh</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => void handleCertImageUpload(idx, e)}
+                                className="hidden"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              disabled={scan?.scanning}
+                              onClick={() => void runOcrOnImage(idx, cert.certImage!)}
+                              className="inline-flex h-8 items-center justify-center gap-1 rounded-[8px] border border-hairline bg-page px-2 text-[12px] font-medium text-accent-ink hover:bg-accent-soft disabled:opacity-60"
+                              title="Quét lại số CCHN từ ảnh"
+                            >
+                              <RefreshCw
+                                size={13}
+                                className={scan?.scanning ? 'animate-spin' : ''}
+                              />
+                              <span>Quét lại</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
 
-                      {scan?.scanning && (
-                        <p className="text-[12px] text-accent-ink">
-                          Đang dùng OCR đọc số chứng chỉ hành nghề từ ảnh...
-                        </p>
-                      )}
-
-                      {!scan?.scanning && scan?.confidence === 'high' && cert.certNumber && (
-                        <div className="inline-flex items-center gap-1.5 rounded-[8px] border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[12px] font-medium text-emerald-700">
-                          <CheckCircle2 size={13} />
-                          <span>Đã quét tự động số CCHN: {cert.certNumber}</span>
-                        </div>
-                      )}
-
-                      {scan?.warnings && scan.warnings.length > 0 && (
-                        <div className="rounded-[8px] border border-amber-500/30 bg-amber-500/5 px-3 py-1.5 text-[12px] text-amber-700">
-                          {scan.warnings.join(' ')}
-                        </div>
-                      )}
-
-                      {scan?.error && (
-                        <div className="rounded-[8px] border border-status-err/30 bg-status-err/5 px-3 py-1.5 text-[12px] text-status-err">
-                          {scan.error}
-                        </div>
-                      )}
-
-                      <div className="grid gap-2.5 sm:grid-cols-2">
-                        <div className="space-y-1">
-                          <label className="block text-[11px] font-medium text-ink-muted">
-                            Số CCHN (tự quét từ ảnh)
-                          </label>
-                          <input
-                            type="text"
-                            value={cert.certNumber || ''}
-                            onChange={(e) => updateCert(idx, { certNumber: e.target.value })}
-                            placeholder="Tải ảnh để tự quét (VD: 004115/HNO-CCHN)"
-                            className="h-10 w-full rounded-[8px] border border-hairline-strong bg-page px-3 font-mono text-[13px] text-ink"
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="block text-[11px] font-medium text-ink-muted">
-                            Nơi cấp (tự nhận diện)
-                          </label>
-                          <input
-                            type="text"
-                            value={cert.issuingAuthority || ''}
-                            onChange={(e) => updateCert(idx, { issuingAuthority: e.target.value })}
-                            placeholder="Sở Y tế TP. Hà Nội / TP.HCM / Bộ Y tế"
-                            className="h-10 w-full rounded-[8px] border border-hairline-strong bg-page px-3 text-[13px] text-ink"
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="block text-[11px] font-medium text-ink-muted">
-                            Văn bằng chuyên môn
-                          </label>
-                          <select
-                            value={cert.certCode}
-                            onChange={(e) => updateCert(idx, { certCode: e.target.value })}
-                            className="h-10 w-full rounded-[8px] border border-hairline-strong bg-page px-3 text-[13px] text-ink"
+                      {/* Extracted Fields */}
+                      <div className="flex-1 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
+                            <ScanLine size={14} className="text-accent-ink" />
+                            <span>Thông tin trích xuất từ ảnh</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCertificates((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label="Xóa chứng chỉ"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-muted hover:bg-status-err/10 hover:text-status-err"
                           >
-                            {allCertCodeOptions.map((opt) => (
-                              <option key={opt.code} value={opt.code}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
+                            <Trash2 size={15} strokeWidth={1.5} />
+                          </button>
                         </div>
 
-                        <div className="space-y-1">
-                          <label className="block text-[11px] font-medium text-ink-muted">
-                            Hạn sử dụng (nếu có)
-                          </label>
-                          <input
-                            type="date"
-                            value={cert.expiryDate || ''}
-                            onChange={(e) => updateCert(idx, { expiryDate: e.target.value })}
-                            className="h-10 w-full rounded-[8px] border border-hairline-strong bg-page px-3 font-mono text-[13px] text-ink"
-                          />
+                        {scan?.scanning && (
+                          <p className="text-[12px] text-accent-ink">
+                            Đang dùng OCR đọc số chứng chỉ hành nghề từ ảnh...
+                          </p>
+                        )}
+
+                        {!scan?.scanning && scan?.confidence === 'high' && cert.certNumber && (
+                          <div className="inline-flex items-center gap-1.5 rounded-[8px] border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[12px] font-medium text-emerald-700">
+                            <CheckCircle2 size={13} />
+                            <span>Đã quét tự động số CCHN: {cert.certNumber}</span>
+                          </div>
+                        )}
+
+                        {scan?.warnings && scan.warnings.length > 0 && (
+                          <div className="rounded-[8px] border border-amber-500/30 bg-amber-500/5 px-3 py-1.5 text-[12px] text-amber-700">
+                            {scan.warnings.join(' ')}
+                          </div>
+                        )}
+
+                        {scan?.error && (
+                          <div className="rounded-[8px] border border-status-err/30 bg-status-err/5 px-3 py-1.5 text-[12px] text-status-err">
+                            {scan.error}
+                          </div>
+                        )}
+
+                        <div className="grid gap-2.5 sm:grid-cols-2">
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-medium text-ink-muted">
+                              Số CCHN (tự quét từ ảnh)
+                            </label>
+                            <input
+                              type="text"
+                              value={cert.certNumber || ''}
+                              onChange={(e) => updateCert(idx, { certNumber: e.target.value })}
+                              placeholder="Tải ảnh để tự quét (VD: 004115/HNO-CCHN)"
+                              className="h-10 w-full rounded-[8px] border border-hairline-strong bg-page px-3 font-mono text-[13px] text-ink"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-medium text-ink-muted">
+                              Nơi cấp (tự nhận diện)
+                            </label>
+                            <input
+                              type="text"
+                              value={cert.issuingAuthority || ''}
+                              onChange={(e) =>
+                                updateCert(idx, { issuingAuthority: e.target.value })
+                              }
+                              placeholder="Sở Y tế TP. Hà Nội / TP.HCM / Bộ Y tế"
+                              className="h-10 w-full rounded-[8px] border border-hairline-strong bg-page px-3 text-[13px] text-ink"
+                            />
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-medium text-ink-muted">
+                              Văn bằng chuyên môn
+                            </label>
+                            <select
+                              value={cert.certCode}
+                              onChange={(e) => updateCert(idx, { certCode: e.target.value })}
+                              className="h-10 w-full rounded-[8px] border border-hairline-strong bg-page px-3 text-[13px] text-ink"
+                            >
+                              {allCertCodeOptions.map((opt) => (
+                                <option key={opt.code} value={opt.code}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="block text-[11px] font-medium text-ink-muted">
+                              Hạn sử dụng (nếu có)
+                            </label>
+                            <input
+                              type="date"
+                              value={cert.expiryDate || ''}
+                              onChange={(e) => updateCert(idx, { expiryDate: e.target.value })}
+                              className="h-10 w-full rounded-[8px] border border-hairline-strong bg-page px-3 font-mono text-[13px] text-ink"
+                            />
+                          </div>
                         </div>
                       </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
         )}
 
         <div className="flex flex-col gap-4 border-t border-hairline pt-6 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3 rounded-[12px] border border-hairline bg-surface px-4 py-3">
-            <MapPin size={16} strokeWidth={1.5} className="shrink-0 text-ink-muted" />
-            <div className="min-w-0">
-              <p className="text-[12px] text-ink-muted">Khu vực hoạt động</p>
-              <p className="text-[14px] font-medium text-ink">
-                {DEFAULT_OPERATING_AREA.baseAddress}
-                <span className="font-normal text-ink-secondary"> · Mặc định toàn hệ thống</span>
-              </p>
-            </div>
+          <div className="flex-1 space-y-3">
+            <label className="block text-[13px] font-medium text-ink">
+              Địa chỉ hoạt động
+              <input
+                className="mt-1 h-10 w-full rounded-[9px] border border-hairline-strong bg-surface px-3"
+                required
+                value={baseAddress}
+                onChange={(e) => setBaseAddress(e.target.value)}
+              />
+            </label>
+            <LocationFields value={point} onChange={setPoint} />
           </div>
-
           <button
             type="submit"
             disabled={saving || anyScanning}

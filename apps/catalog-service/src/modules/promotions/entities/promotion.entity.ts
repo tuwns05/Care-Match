@@ -8,6 +8,8 @@ const bigintToNumber = {
 
 @Entity({ name: 'promotions' })
 export class PromotionEntity extends BaseEntity {
+  @Column({ name: 'once_per_customer', type: 'boolean', default: false }) oncePerCustomer: boolean;
+
   @Column({ name: 'code', type: 'varchar', length: 50, unique: true })
   code: string;
 

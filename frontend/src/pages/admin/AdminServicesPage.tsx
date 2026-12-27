@@ -1,3 +1,4 @@
+import { TemplateEditor } from '../ShiftPanel';
 import { EyeOff, Pencil, Plus, RotateCcw, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
@@ -229,6 +230,7 @@ export function AdminServicesPage() {
     setEditingPromoId(promo.id);
     setPromoForm({
       code: promo.code,
+      oncePerCustomer: promo.oncePerCustomer,
       name: promo.name,
       discountType: promo.discountType === 'PERCENT' ? 'PERCENT' : 'FIXED',
       discountValue: promo.discountValue,
@@ -245,6 +247,7 @@ export function AdminServicesPage() {
     setMessage(null);
     try {
       const payload: CreatePromotionInput = {
+        oncePerCustomer: !!promoForm.oncePerCustomer,
         code: promoForm.code.trim().toUpperCase(),
         name: promoForm.name.trim(),
         discountType: promoForm.discountType,
@@ -582,6 +585,7 @@ export function AdminServicesPage() {
                       </CodeTag>
                     </div>
                     <p className="text-[15px] font-medium text-ink">{svc.name}</p>
+                    <TemplateEditor id={svc.id} />
                     {svc.description && (
                       <p className="text-[13px] text-ink-secondary">{svc.description}</p>
                     )}
@@ -734,17 +738,21 @@ export function AdminServicesPage() {
               </div>
             </div>
 
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!promoForm.oncePerCustomer}
+                onChange={(e) => setPromoForm({ ...promoForm, oncePerCustomer: e.target.checked })}
+              />
+              Mỗi khách chỉ dùng một lần
+            </label>
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="submit"
                 disabled={savingPromo}
                 className="inline-flex h-10 items-center rounded-[8px] bg-accent px-4 text-[14px] font-medium text-white hover:bg-accent-hover disabled:opacity-60"
               >
-                {savingPromo
-                  ? 'Đang lưu'
-                  : editingPromoId
-                    ? 'Cập nhật mã'
-                    : 'Tạo mã khuyến mãi'}
+                {savingPromo ? 'Đang lưu' : editingPromoId ? 'Cập nhật mã' : 'Tạo mã khuyến mãi'}
               </button>
               <button
                 type="button"

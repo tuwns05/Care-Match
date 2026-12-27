@@ -7,6 +7,15 @@ import { formatVnd } from '../types';
 
 export function WalletPage() {
   const { user } = useAuth();
+  const [heldBalance, setHeldBalance] = useState(0);
+  const [liability, show] = useState({
+    waitingIncome: 0,
+    disputedIncome: 0,
+    debt: 0,
+    customerDue: 0,
+    pendingFees: 0,
+    committedFees: 0,
+  });
   const [balance, setBalance] = useState(0);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [amount, setAmount] = useState(100000);
@@ -30,6 +39,16 @@ export function WalletPage() {
       setError('');
       const data = await walletApi.getMe({ page: 1, limit: 50 });
       setBalance(data.wallet.balance);
+      setHeldBalance(data.wallet.heldBalance ?? 0);
+      const { debt = 0, customerDue = 0, pendingFees = 0, committedFees = 0 } = data.wallet;
+      show({
+        waitingIncome: data.wallet.waitingIncome ?? 0,
+        disputedIncome: data.wallet.disputedIncome ?? 0,
+        debt,
+        customerDue,
+        pendingFees,
+        committedFees,
+      });
       setTransactions(data.transactions.items);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể tải ví tiền');
@@ -161,6 +180,37 @@ export function WalletPage() {
               <div className="mt-3 text-[34px] font-semibold tracking-[-0.04em] text-ink">
                 {loading ? '...' : formatVnd(balance)}
               </div>
+              {user?.role === 'CAREGIVER' && (
+                <div className="mt-3 space-y-1 text-sm text-ink-secondary">
+                  <p>Thu nhập chờ đủ 48 giờ · {formatVnd(liability.waitingIncome)}</p>
+                  <p>Đang khiếu nại · {formatVnd(liability.disputedIncome)}</p>
+                </div>
+              )}{' '}
+              {liability.debt > 0 && (
+                <p className="text-sm text-status-err">
+                  Công nợ nền tảng · {formatVnd(liability.debt)} / 200.000đ
+                </p>
+              )}
+              {liability.customerDue > 0 && (
+                <p className="text-sm text-status-err">
+                  Cần nạp {formatVnd(liability.customerDue)} để trả phí hủy trước khi đặt tiếp
+                </p>
+              )}
+              {liability.pendingFees > 0 && (
+                <p className="text-sm text-ink-secondary">
+                  Phí hủy chờ thu · {formatVnd(liability.pendingFees)}
+                </p>
+              )}
+              {liability.committedFees > 0 && (
+                <p className="text-sm text-ink-secondary">
+                  Phí dự kiến các ca tiền mặt · {formatVnd(liability.committedFees)}
+                </p>
+              )}
+              {heldBalance > 0 && (
+                <p className="mt-1 text-[13px] text-ink-secondary">
+                  Đang tạm giữ cho lịch chăm sóc · {formatVnd(heldBalance)}
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -192,7 +242,11 @@ export function WalletPage() {
                   <p
                     className={`shrink-0 text-[14px] font-semibold ${['TOP_UP', 'REFUND', 'BOOKING_PAYOUT'].includes(tx.type) ? 'text-emerald-700' : 'text-ink'}`}
                   >
-                    {['TOP_UP', 'REFUND', 'BOOKING_PAYOUT'].includes(tx.type) ? '+' : '-'}
+                    {tx.status === 'COMPLETED'
+                      ? ['TOP_UP', 'REFUND', 'BOOKING_PAYOUT'].includes(tx.type)
+                        ? '+'
+                        : '−'
+                      : ''}
                     {formatVnd(tx.amount)}
                   </p>
                 </div>

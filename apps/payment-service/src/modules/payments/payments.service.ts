@@ -3,7 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { AppException } from '@app/common';
-import { CreateInternalPaymentDto, RefundInternalPaymentDto } from './dto/payments.dto';
+import {
+  BookingFundsDto,
+  CreateInternalPaymentDto,
+  RefundInternalPaymentDto,
+} from './dto/payments.dto';
 import { PaymentEntity } from './entities/payment.entity';
 import { PayosProvider } from './providers/payos.provider';
 import { MockProvider } from './providers/mock.provider';
@@ -19,6 +23,10 @@ export class PaymentsService {
     private readonly mockProvider: MockProvider,
     private readonly walletService: WalletService,
   ) {}
+
+  bookingFunds(dto: BookingFundsDto) {
+    return this.walletService.bookingFunds(dto);
+  }
 
   async createPayment(dto: CreateInternalPaymentDto) {
     const provider = (dto.provider || 'PAYOS').toUpperCase();
@@ -145,6 +153,8 @@ export class PaymentsService {
         'Không tìm thấy thanh toán hoàn tất của đơn',
       );
     }
+    if (payment.providerPayload?.kind === 'complete' || payment.providerPayload?.kind === 'fee')
+      throw new AppException(409, 'LEDGER_REFUND', 'Khoản này phải xử lý qua sổ quyết toán');
     const refundAmount = dto.amount ?? Number(payment.amount);
     if (refundAmount <= 0 || refundAmount > Number(payment.amount)) {
       throw new AppException(

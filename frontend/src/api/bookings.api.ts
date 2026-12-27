@@ -12,7 +12,83 @@ export interface AssignedCaregiver {
   ratingCount: number;
 }
 
+export interface ReportField {
+  label: string;
+  unit: string;
+  type: 'text' | 'number';
+  required: boolean;
+}
+export interface BookingRules {
+  enabled: boolean;
+  days: number;
+  weeks: number;
+  slots: number;
+  radius: number;
+  hours: number;
+  hourLimits: { serviceId: string; minDuration: number; hours: number }[];
+  moveMinutes: number;
+  penaltyPoints: number;
+}
+
+export interface ScheduledOffer {
+  offerVersion: number;
+  id: string;
+  startTime: string;
+  endTime: string;
+  serviceName: string;
+  area: string;
+  distanceKm: number;
+  income: number;
+  direct: boolean;
+  starts?: string[];
+  requirement: string;
+  age?: number;
+  gender?: string;
+  care?: string;
+  expiresAt?: number;
+  paymentProvider?: string;
+}
+
+export type ScheduledAction =
+  'confirm' | 'split' | 'move' | 'approve' | 'reject' | 'wait' | 'cancel' | 'replace';
+
 export interface Booking {
+  shift?: { fields?: ReportField[]; report?: boolean; early?: string; gps?: string };
+  attendance?: { wait?: boolean; asked?: boolean };
+  asap?: boolean;
+  dispatch?: {
+    scheduled?: {
+      created: number;
+      version: number;
+      directUntil?: number;
+      exclusive?: boolean;
+      phase: 'board' | 'exclusive' | 'choice' | 'wait';
+      confirmed?: boolean;
+      reminded?: boolean;
+      asked?: boolean;
+      expanded?: boolean;
+      move?: { startTime: string; expires: number };
+      until?: number;
+      urgent?: boolean;
+      count?: number;
+      declined?: boolean;
+    };
+    replacing?: boolean;
+    deadline: number;
+    instant?: {
+      routed?: boolean;
+      departure?: { from: number; started?: number; auto: boolean };
+      asap: boolean;
+      phase: 'choice' | 'search' | 'wait';
+    };
+  };
+  seriesId?: string;
+  grossAmount?: number | string;
+  cancellationFee?: number | string;
+  offerKind?: 'invite' | 'board';
+  expiresAt?: number;
+  starts?: string[];
+
   id: string;
   customerId: string;
   patientId: string;
@@ -27,6 +103,8 @@ export interface Booking {
   paymentProvider?: 'WALLET' | 'CASH' | 'PAYOS' | 'MOCK';
   paymentStatus?: string;
   cancelReason?: string | null;
+  requiresArrival?: boolean;
+  arrivedAt?: string | null;
   checkedInAt?: string | null;
   checkedOutAt?: string | null;
   status: string;
@@ -54,6 +132,11 @@ export interface BookingPage {
 }
 
 export interface CreateBookingInput {
+  asap?: boolean;
+  preferredId?: string;
+  fallback?: boolean;
+  weeks?: number;
+  offsets?: number[];
   patientId: string;
   serviceId: string;
   symptomNote: string;
@@ -67,7 +150,75 @@ export interface CreateBookingInput {
   paymentProvider: 'WALLET' | 'CASH';
 }
 
+export type Preferences = {
+  auto: boolean;
+  manualFallback: boolean;
+  recurring: boolean;
+  radius: number;
+  notice: number;
+  from: number;
+  until: number;
+  services: string[];
+};
+type PreferencesResponse = {
+  settings: Preferences;
+  reputation: number;
+  lockedUntil: string | null;
+};
+export type Journey =
+  | { point: null }
+  | {
+      point: { lat: number; lon: number; at: number };
+      destination: [number, number];
+      trip: number;
+      line: [number, number][];
+    };
 export const bookingsApi = {
+  rules: () => apiRequest<BookingRules>('/bookings/rules'),
+  saveRules: (body: BookingRules) =>
+    apiRequest<BookingRules>('/bookings/rules', { method: 'POST', body }),
+  scheduledOffers: (query: URLSearchParams) =>
+    apiRequest<{ items: ScheduledOffer[]; total: number }>('/bookings/scheduled/offers?' + query),
+  scheduledAction: (id: string, version: number, action: ScheduledAction, startTime?: string) =>
+    apiRequest(`/bookings/${id}/scheduled-action`, {
+      method: 'POST',
+      body: { version, action, startTime },
+    }),
+  depart: (id: string, session: string) =>
+    apiRequest<{ started: number }>(`/bookings/${id}/depart`, {
+      method: 'POST',
+      body: { session },
+    }),
+  journey: (id: string) => apiRequest<Journey>(`/bookings/${id}/journey`),
+  attendance: (id: string, action: 'wait' | 'replace' | 'customer-absent') =>
+    apiRequest<Booking>(`/bookings/${id}/${action}`, { method: 'POST', body: {} }),
+  incidents: () =>
+    apiRequest<
+      {
+        booking_id: string;
+        caregiver_id: string;
+        at: string;
+        reason: string;
+        points: number;
+        violations: string;
+      }[]
+    >('/bookings/incidents'),
+  waive: (id: string, cg: string) =>
+    apiRequest(`/bookings/incidents/${id}/${cg}/waive`, { method: 'POST', body: {} }),
+
+  favorites: () => apiRequest<{ id: string; name: string }[]>('/bookings/favorites'),
+  favorite: (id: string, add: boolean) =>
+    apiRequest<{ id: string; name: string }[]>(
+      `/bookings/favorites/${id}/${add ? 'add' : 'remove'}`,
+      { method: 'POST', body: {} },
+    ),
+  free: (id: string) =>
+    apiRequest<{ startTime: string; endTime: string }[]>(`/bookings/favorites/${id}/free`),
+
+  preferences: () => apiRequest<PreferencesResponse>('/bookings/preferences'),
+  savePreferences: (body: Preferences) =>
+    apiRequest<PreferencesResponse>('/bookings/preferences', { method: 'POST', body }),
+
   create: (body: CreateBookingInput) =>
     apiRequest<{ id: string; status: string } & Record<string, unknown>>('/bookings', {
       method: 'POST',
@@ -80,18 +231,41 @@ export const bookingsApi = {
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return apiRequest<BookingPage>(`/bookings${suffix}`);
   },
+  async listAllMine(): Promise<BookingPage> {
+    const first = await bookingsApi.listMine({ page: 1, limit: 100 });
+    const items = new Map(first.items.map((b) => [b.id, b]));
+    for (let page = 2; (page - 1) * first.limit < first.total; page++) {
+      const next = await bookingsApi.listMine({ page, limit: first.limit });
+      if (!next.items.length) break;
+      next.items.forEach((b) => items.set(b.id, b));
+    }
+    return { ...first, items: [...items.values()] };
+  },
   getById: (bookingId: string) => apiRequest<BookingDetail>(`/bookings/${bookingId}`),
   listPendingInvitations: () => apiRequest<Booking[]>('/bookings/invitations/pending'),
-  respondToInvitation: (bookingId: string, accepted = true, reason?: string) =>
+  respondToInvitation: (
+    bookingId: string,
+    accepted = true,
+    reason?: string,
+    fromBoard = false,
+    offerVersion?: number,
+  ) =>
     apiRequest<Booking>(`/bookings/${bookingId}/invitation/respond`, {
       method: 'POST',
-      body: { accepted, ...(reason ? { reason } : {}) },
+      body: { accepted, fromBoard, offerVersion, ...(reason ? { reason } : {}) },
+    }),
+  choice: (id: string, action: 'wait' | 'schedule', startTime?: string) =>
+    apiRequest<Booking>(`/bookings/${id}/search-choice`, {
+      method: 'POST',
+      body: { action, startTime },
     }),
   cancel: (bookingId: string, reason: string) =>
     apiRequest<Booking>(`/bookings/${bookingId}/cancel`, {
       method: 'POST',
       body: { reason },
     }),
+  arrive: (bookingId: string, point: { lat: number; lon: number }) =>
+    apiRequest<Booking>(`/bookings/${bookingId}/arrive`, { method: 'POST', body: point }),
   checkIn: (bookingId: string) =>
     apiRequest<Booking>(`/bookings/${bookingId}/check-in`, { method: 'POST', body: {} }),
   checkOut: (bookingId: string) =>

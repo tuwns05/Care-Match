@@ -12,6 +12,7 @@ export interface CreateServiceInput {
 }
 
 export interface CreatePromotionInput {
+  oncePerCustomer?: boolean;
   code: string;
   name: string;
   discountType: 'PERCENT' | 'FIXED';

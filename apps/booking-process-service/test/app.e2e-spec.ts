@@ -10,6 +10,7 @@ import { BookingStatus, CaregiverStatus, Role, ScheduleStatus, Specialty } from 
 import { AppModule } from '../src/app.module';
 import { CatalogClient } from '../src/clients/catalog.client';
 import { NotificationClient } from '../src/clients/notification.client';
+import { DispatchService } from '../src/modules/bookings/dispatch.service';
 import { PaymentClient } from '../src/clients/payment.client';
 import { ProfileClient } from '../src/clients/profile.client';
 import { SchedulingClient } from '../src/clients/scheduling.client';
@@ -26,6 +27,7 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
   const internalKey = 'test_booking_internal_key';
   const createdBookingIds: string[] = [];
 
+  const tomorrow = Date.now() + 24 * 60 * 60 * 1000;
   const customerId = randomUUID();
   const otherCustomerId = randomUUID();
   const caregiver1 = randomUUID();
@@ -56,6 +58,10 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
     historyRepo = app.get<Repository<BookingStatusHistoryEntity>>(
       getRepositoryToken(BookingStatusHistoryEntity),
     );
+  });
+
+  beforeEach(() => {
+    jest.spyOn(app.get(PaymentClient), 'checkCustomer').mockResolvedValue({});
   });
 
   afterEach(() => {
@@ -89,7 +95,7 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
         serviceId: randomUUID(),
         caregiverId: null,
         symptomNote: 'Cần chăm sóc tại nhà',
-        startTime: new Date(Date.now() + 60 * 60 * 1000),
+        startTime: new Date(Date.now() - 60 * 60 * 1000),
         endTime: new Date(Date.now() + 3 * 60 * 60 * 1000),
         serviceAddress: '123 Nguyễn Huệ',
         serviceLat: 10.7769,
@@ -160,7 +166,7 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
     expect(internalRes.body.symptomNote).toBeUndefined();
   });
 
-  it('runs SimpleMatching, sequential invite fallback on reject, getById ownership, and cancel with refund', async () => {
+  it('runs SimpleMatching, group invitation with one rejection, getById ownership, and cancel with wallet release', async () => {
     const serviceId = randomUUID();
     const patientId = randomUUID();
     const schedule1Id = randomUUID();
@@ -230,19 +236,9 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
       scheduleId: schedule1Id,
     });
     const confirmSpy = jest
-      .spyOn(app.get(SchedulingClient), 'confirm')
-      .mockImplementation(async (bookingId, cgId) => ({
-        scheduleId: schedule2Id,
-        caregiverId: cgId || caregiver2,
-        bookingId,
-        status: ScheduleStatus.BOOKED,
-      }));
-    const createPaymentSpy = jest
-      .spyOn(app.get(PaymentClient), 'createPayment')
-      .mockResolvedValue({ status: 'COMPLETED', provider: 'WALLET' });
-    const refundSpy = jest
-      .spyOn(app.get(PaymentClient), 'refundPayment')
-      .mockResolvedValue({ status: 'REFUNDED' });
+      .spyOn(app.get(SchedulingClient), 'assign')
+      .mockResolvedValue([schedule2Id]);
+    const fundsSpy = jest.spyOn(app.get(PaymentClient), 'bookingFunds').mockResolvedValue({});
     jest.spyOn(app.get(NotificationClient), 'sendNotification').mockResolvedValue(true);
 
     // 1. Create booking (2h * 150,000 = 300,000 computed server-side)
@@ -253,8 +249,8 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
         patientId,
         serviceId,
         symptomNote: 'Cần thay băng và theo dõi huyết áp',
-        startTime: '2026-07-01T08:00:00.000Z',
-        endTime: '2026-07-01T10:00:00.000Z',
+        startTime: new Date(tomorrow).toISOString(),
+        endTime: new Date(tomorrow + 2 * 60 * 60 * 1000).toISOString(),
         serviceAddress: '123 Nguyễn Huệ, Q1',
         serviceLat: 10.7769,
         serviceLon: 106.7009,
@@ -268,26 +264,37 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
 
     expect(Number(createRes.body.totalAmount)).toBe(300000);
     expect(createRes.body.status).toBe(BookingStatus.WAITING_CAREGIVER);
-    expect(createRes.body.currentInvitedCaregiverId).toBe(caregiver1);
-    expect(createPaymentSpy).toHaveBeenCalledWith(bookingId, customerId, 300000, 'WALLET');
-    expect(holdSpy).toHaveBeenCalledTimes(1);
+    expect((await bookingRepo.findOneByOrFail({ id: bookingId })).dispatch?.invited).toEqual(
+      expect.arrayContaining([caregiver1, caregiver2]),
+    );
+    expect(createRes.body.paymentStatus).toBe('HELD');
+    expect(fundsSpy).toHaveBeenCalledWith(
+      'hold',
+      expect.objectContaining({ id: bookingId, customerId, totalAmount: '300000' }),
+    );
+    expect(holdSpy).not.toHaveBeenCalled();
 
-    // 2. Caregiver2 cannot accept caregiver1's invitation
+    // 2. An uninvited caregiver cannot accept
     await request(app.getHttpServer())
       .post(`/bookings/${bookingId}/invitation/respond`)
-      .set('Authorization', `Bearer ${caregiver2Token}`)
+      .set(
+        'Authorization',
+        `Bearer ${jwtService.sign({ sub: randomUUID(), role: Role.CAREGIVER })}`,
+      )
       .send({ accepted: true })
-      .expect(403);
+      .expect(409);
 
-    // 3. Caregiver1 rejects -> automatically releases & invites caregiver2
+    // 3. The other invitation remains active
     const rejectRes = await request(app.getHttpServer())
       .post(`/bookings/${bookingId}/invitation/respond`)
       .set('Authorization', `Bearer ${caregiver1Token}`)
       .send({ accepted: false, reason: 'Bận đột xuất' })
       .expect(201);
-    expect(releaseSpy).toHaveBeenCalledWith(bookingId, caregiver1);
+    expect(releaseSpy).not.toHaveBeenCalled();
     expect(rejectRes.body.status).toBe(BookingStatus.WAITING_CAREGIVER);
-    expect(rejectRes.body.currentInvitedCaregiverId).toBe(caregiver2);
+    expect((await bookingRepo.findOneByOrFail({ id: bookingId })).dispatch?.invited).toEqual([
+      caregiver2,
+    ]);
 
     // 4. Caregiver2 accepts -> confirms schedule & booking
     const acceptRes = await request(app.getHttpServer())
@@ -295,7 +302,10 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
       .set('Authorization', `Bearer ${caregiver2Token}`)
       .send({ accepted: true })
       .expect(201);
-    expect(confirmSpy).toHaveBeenCalledWith(bookingId, caregiver2);
+    expect(confirmSpy).toHaveBeenCalledWith(
+      [expect.objectContaining({ bookingId, caregiverId: caregiver2 })],
+      false,
+    );
     expect(acceptRes.body.status).toBe(BookingStatus.CONFIRMED);
     expect(acceptRes.body.caregiverId).toBe(caregiver2);
 
@@ -311,17 +321,20 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
       .expect(200);
     expect(detailRes.body.id).toBe(bookingId);
     expect(Array.isArray(detailRes.body.history)).toBe(true);
-    expect(detailRes.body.history.length).toBeGreaterThanOrEqual(4);
+    expect(detailRes.body.history.length).toBeGreaterThanOrEqual(3);
 
-    // 6. Customer cancels -> releases schedule & refunds wallet
+    // 6. Customer cancels -> releases schedule & releases wallet hold
     const cancelRes = await request(app.getHttpServer())
       .post(`/bookings/${bookingId}/cancel`)
       .set('Authorization', `Bearer ${customerToken}`)
       .send({ reason: 'Đổi lịch gia đình' })
       .expect(201);
     expect(cancelRes.body.status).toBe(BookingStatus.CANCELLED);
-    expect(cancelRes.body.paymentStatus).toBe('REFUNDED');
-    expect(refundSpy).toHaveBeenCalledWith(bookingId, 300000, 'Đổi lịch gia đình');
+    expect(cancelRes.body.paymentStatus).toBe('RELEASED');
+    expect(fundsSpy).toHaveBeenCalledWith(
+      'release',
+      expect.objectContaining({ id: bookingId, totalAmount: '300000' }),
+    );
   });
 
   it('handles PAYOS post-paid flow (extend -> payment-url -> internal payment-result -> confirm)', async () => {
@@ -395,8 +408,8 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
         patientId: randomUUID(),
         serviceId,
         symptomNote: 'Cần chăm sóc buổi sáng',
-        startTime: '2026-07-02T08:00:00.000Z',
-        endTime: '2026-07-02T10:00:00.000Z',
+        startTime: new Date(tomorrow).toISOString(),
+        endTime: new Date(tomorrow + 2 * 60 * 60 * 1000).toISOString(),
         serviceAddress: '45 Lê Lợi, Q1',
         serviceLat: 10.7769,
         serviceLon: 106.7009,
@@ -441,7 +454,7 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
     expect(confirmSpy).toHaveBeenCalledWith(bookingId, caregiver1);
   });
 
-  it('fires real BullMQ invite timeout, releases schedule, marks NO_CAREGIVER_AVAILABLE, and refunds', async () => {
+  it('moves an expired invitation to the board, expires the search, marks NO_CAREGIVER_AVAILABLE, and releases held funds', async () => {
     const serviceId = randomUUID();
     const scheduleId = randomUUID();
 
@@ -491,12 +504,7 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
       bookingId: '',
       scheduleId,
     });
-    jest
-      .spyOn(app.get(PaymentClient), 'createPayment')
-      .mockResolvedValue({ status: 'COMPLETED', provider: 'WALLET' });
-    const refundSpy = jest
-      .spyOn(app.get(PaymentClient), 'refundPayment')
-      .mockResolvedValue({ status: 'REFUNDED' });
+    const fundsSpy = jest.spyOn(app.get(PaymentClient), 'bookingFunds').mockResolvedValue({});
     jest.spyOn(app.get(NotificationClient), 'sendNotification').mockResolvedValue(true);
 
     const createRes = await request(app.getHttpServer())
@@ -506,8 +514,8 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
         patientId: randomUUID(),
         serviceId,
         symptomNote: 'Test BullMQ timeout',
-        startTime: '2026-07-05T08:00:00.000Z',
-        endTime: '2026-07-05T10:00:00.000Z',
+        startTime: new Date(tomorrow).toISOString(),
+        endTime: new Date(tomorrow + 2 * 60 * 60 * 1000).toISOString(),
         serviceAddress: 'Q1',
         serviceLat: 10.7769,
         serviceLon: 106.7009,
@@ -518,20 +526,23 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
     const bookingId = createRes.body.id as string;
     createdBookingIds.push(bookingId);
 
-    // Wait for real BullMQ worker (350ms delay) to process invite-timeout
-    let updated: BookingEntity | null = null;
-    for (let i = 0; i < 15; i += 1) {
-      await new Promise((r) => setTimeout(r, 150));
-      updated = await bookingRepo.findOne({ where: { id: bookingId } });
-      if (updated?.status === BookingStatus.NO_CAREGIVER_AVAILABLE) {
-        break;
-      }
-    }
-
+    const dispatch = app.get(DispatchService);
+    const row = await bookingRepo.findOneByOrFail({ id: bookingId });
+    row.dispatch!.next = 0;
+    await bookingRepo.save(row);
+    const open = await dispatch.run(bookingId);
+    expect(open.status).toBe(BookingStatus.SEARCHING_CAREGIVER);
+    expect(open.dispatch?.open).toBe(true);
+    open.dispatch!.deadline = 0;
+    await bookingRepo.save(open);
+    const updated = await dispatch.run(bookingId);
     expect(updated?.status).toBe(BookingStatus.NO_CAREGIVER_AVAILABLE);
-    expect(updated?.paymentStatus).toBe('REFUNDED');
-    expect(releaseSpy).toHaveBeenCalledWith(bookingId, caregiver1);
-    expect(refundSpy).toHaveBeenCalledWith(bookingId, 120000, 'Không tìm thấy nhân viên phù hợp');
+    expect(updated?.paymentStatus).toBe('RELEASED');
+    expect(releaseSpy).not.toHaveBeenCalled();
+    expect(fundsSpy).toHaveBeenCalledWith(
+      'release',
+      expect.objectContaining({ id: bookingId, totalAmount: '120000' }),
+    );
   });
 
   it('GET /reports/summary restricts to ADMIN and returns aggregated booking stats', async () => {
@@ -552,7 +563,7 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
   });
 
   it('rejects POST /bookings immediately when symptomNote contains a critical keyword', async () => {
-    const paymentSpy = jest.spyOn(app.get(PaymentClient), 'createPayment');
+    const paymentSpy = jest.spyOn(app.get(PaymentClient), 'bookingFunds');
     const schedulingSpy = jest.spyOn(app.get(SchedulingClient), 'getAvailableCaregivers');
 
     const res = await request(app.getHttpServer())
@@ -562,8 +573,8 @@ describe('Booking Process Service Integration Tests (PostgreSQL + Redis + BullMQ
         patientId: randomUUID(),
         serviceId: randomUUID(),
         symptomNote: 'Bệnh nhân có dấu hiệu đột quỵ và bất tỉnh',
-        startTime: '2026-07-10T08:00:00.000Z',
-        endTime: '2026-07-10T10:00:00.000Z',
+        startTime: new Date(tomorrow).toISOString(),
+        endTime: new Date(tomorrow + 2 * 60 * 60 * 1000).toISOString(),
         serviceAddress: 'Q1',
         serviceLat: 10.7769,
         serviceLon: 106.7009,

@@ -1,3 +1,7 @@
+import { ScheduledActions } from '../ScheduledActions';
+import { JourneyPanel } from '../JourneyPanel';
+import { useClaims, ClaimPanel } from '../Claims';
+import { ShiftPanel } from '../ShiftPanel';
 import { Clock, FileText, MapPin, Phone, RefreshCcw, Star, User, UserCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -20,6 +24,7 @@ const ACTIVE_STATUSES = new Set([
   'WAITING_CAREGIVER',
   'PENDING_PAYMENT',
   'CONFIRMED',
+  'ARRIVED',
   'IN_PROGRESS',
 ]);
 
@@ -28,6 +33,7 @@ const CANCELLABLE_STATUSES = new Set([
   'WAITING_CAREGIVER',
   'PENDING_PAYMENT',
   'CONFIRMED',
+  'ARRIVED',
 ]);
 
 const RECORD_STATUSES = new Set(['IN_PROGRESS', 'COMPLETED']);
@@ -55,6 +61,19 @@ function formatShiftRange(startIso: string, endIso: string): string {
 }
 
 function getPaymentBadge(booking: Booking): { label: string; className: string } {
+  if (booking.status === 'CANCELLED' && Number(booking.cancellationFee) > 0)
+    return {
+      label: 'Phí hủy · ' + formatVnd(Number(booking.cancellationFee)),
+      className: 'border-hairline bg-surface text-ink-secondary',
+    };
+  if (booking.status === 'CANCELLED' && booking.paymentProvider === 'CASH')
+    return { label: 'Hủy miễn phí', className: 'border-hairline bg-surface text-ink-secondary' };
+  if (booking.paymentStatus === 'HELD' || booking.paymentStatus === 'RELEASED') {
+    return {
+      label: booking.paymentStatus === 'HELD' ? 'Ví · Đang tạm giữ' : 'Đã giải phóng tiền giữ',
+      className: 'border-hairline bg-surface text-ink-secondary',
+    };
+  }
   if (booking.paymentStatus === 'REFUNDED') {
     return {
       label: 'Đã hoàn tiền',
@@ -85,12 +104,22 @@ function getPaymentBadge(booking: Booking): { label: string; className: string }
 }
 
 export function CustomerBookingsPage() {
+  const claims = useClaims();
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [services, setServices] = useState<CareService[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [filter, setFilter] = useState<BookingFilter>('all');
+  const [now, setNow] = useState(Date.now);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [favorites, setFavorites] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    bookingsApi
+      .favorites()
+      .then(setFavorites)
+      .catch(() => setError('Không tải được mục yêu thích'));
+  }, []);
+
   const [success, setSuccess] = useState('');
 
   const [cancellingId, setCancellingId] = useState<string | null>(null);
@@ -103,7 +132,8 @@ export function CustomerBookingsPage() {
 
   const loadBookings = useCallback(async () => {
     try {
-      const page = await bookingsApi.listMine({ page: 1, limit: 100 });
+      const page = await bookingsApi.listAllMine();
+      setNow(Date.now());
       setBookings(page.items);
       setError('');
     } catch (err) {
@@ -116,13 +146,14 @@ export function CustomerBookingsPage() {
   useEffect(() => {
     let active = true;
     Promise.allSettled([
-      bookingsApi.listMine({ page: 1, limit: 100 }),
+      bookingsApi.listAllMine(),
       catalogApi.listServices(1, 100),
       profileApi.listMyPatients(1, 100),
     ])
       .then(([bookingRes, serviceRes, patientRes]) => {
         if (!active) return;
         if (bookingRes.status === 'fulfilled') {
+          setNow(Date.now());
           setBookings(bookingRes.value.items);
           setError('');
         } else {
@@ -146,6 +177,46 @@ export function CustomerBookingsPage() {
     };
   }, []);
 
+  const pendingRoots = new Set(
+    bookings
+      .filter(
+        (b) =>
+          b.seriesId === b.id &&
+          b.dispatch?.scheduled &&
+          !b.caregiverId &&
+          ACTIVE_STATUSES.has(b.status),
+      )
+      .map((b) => b.id),
+  );
+  const completedCount = bookings.filter((b) => b.status === 'COMPLETED').length;
+  const refreshClaims = claims.refresh;
+  useEffect(() => {
+    if (completedCount) void refreshClaims();
+  }, [completedCount, refreshClaims]);
+  const activeShift = bookings.some(
+    (b) =>
+      b.status === 'IN_PROGRESS' ||
+      ((b.dispatch?.instant || b.dispatch?.scheduled) &&
+        ['CONFIRMED', 'SEARCHING_CAREGIVER', 'WAITING_CAREGIVER'].includes(b.status)),
+  );
+  async function choose(id: string, action: 'wait' | 'schedule', time?: string) {
+    setWorkingId(id);
+    try {
+      await bookingsApi.choice(id, action, time ? new Date(time).toISOString() : undefined);
+      await loadBookings();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Không thể cập nhật đơn');
+    } finally {
+      setWorkingId(null);
+    }
+  }
+  useEffect(() => {
+    if (!activeShift) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void loadBookings();
+    }, 10000);
+    return () => window.clearInterval(timer);
+  }, [activeShift, loadBookings]);
   const serviceNameMap = useMemo(
     () => new Map(services.map((svc) => [svc.id, svc.name])),
     [services],
@@ -227,7 +298,7 @@ export function CustomerBookingsPage() {
 
         <button
           type="button"
-          onClick={() => void loadBookings()}
+          onClick={() => void Promise.all([loadBookings(), claims.refresh()])}
           className="inline-flex h-9 items-center gap-2 rounded-[8px] border border-hairline bg-page px-3 text-[13px] font-medium text-ink-secondary transition-colors hover:bg-surface hover:text-ink"
         >
           <RefreshCcw size={15} strokeWidth={1.5} />
@@ -301,7 +372,11 @@ export function CustomerBookingsPage() {
             const serviceName = serviceNameMap.get(booking.serviceId) ?? 'Dịch vụ chăm sóc tại nhà';
             const patientName = patientNameMap.get(booking.patientId);
             const paymentBadge = getPaymentBadge(booking);
-            const canCancel = CANCELLABLE_STATUSES.has(booking.status);
+            const pendingSeries =
+              !booking.caregiverId && booking.seriesId && pendingRoots.has(booking.seriesId);
+            const canCancel =
+              CANCELLABLE_STATUSES.has(booking.status) &&
+              !(!booking.caregiverId && (booking.dispatch?.scheduled || pendingSeries));
             const canViewRecords = RECORD_STATUSES.has(booking.status);
             const isCancelling = cancellingId === booking.id;
             const isRecordOpen = openRecordId === booking.id;
@@ -309,6 +384,7 @@ export function CustomerBookingsPage() {
 
             return (
               <article
+                id={'booking-' + booking.id}
                 key={booking.id}
                 className="rounded-[16px] border border-hairline bg-page p-5 space-y-3"
               >
@@ -335,7 +411,17 @@ export function CustomerBookingsPage() {
                 <div className="grid gap-1.5 text-[13px] text-ink-secondary sm:grid-cols-2">
                   <p className="flex items-center gap-2 font-mono tabular-nums">
                     <Clock size={15} strokeWidth={1.5} className="shrink-0 text-ink-muted" />
-                    <span>{formatShiftRange(booking.startTime, booking.endTime)}</span>
+                    <span>
+                      {!booking.dispatch?.scheduled &&
+                      booking.dispatch?.instant?.asap &&
+                      !booking.caregiverId
+                        ? 'Sớm nhất trong 60 phút · ' +
+                          Math.round(
+                            (Date.parse(booking.endTime) - Date.parse(booking.startTime)) / 60000,
+                          ) +
+                          ' phút'
+                        : formatShiftRange(booking.startTime, booking.endTime)}
+                    </span>
                   </p>
                   {patientName && (
                     <p className="flex items-center gap-2">
@@ -344,7 +430,11 @@ export function CustomerBookingsPage() {
                     </p>
                   )}
                   <p className="flex items-start gap-2 sm:col-span-2">
-                    <MapPin size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-ink-muted" />
+                    <MapPin
+                      size={15}
+                      strokeWidth={1.5}
+                      className="mt-0.5 shrink-0 text-ink-muted"
+                    />
                     <span>{booking.serviceAddress}</span>
                   </p>
                 </div>
@@ -405,17 +495,195 @@ export function CustomerBookingsPage() {
                   </div>
                 )}
 
+                {booking.status === 'COMPLETED' &&
+                  (claims.error ? (
+                    <p role="alert">{claims.error}</p>
+                  ) : (
+                    <ClaimPanel
+                      row={claims.rows.find((r) => r.booking_id === booking.id)}
+                      reload={claims.refresh}
+                    />
+                  ))}
+                {pendingSeries && booking.seriesId !== booking.id && (
+                  <a
+                    className="inline-block text-sm text-accent-ink underline"
+                    href={'#booking-' + booking.seriesId}
+                  >
+                    Xem ca đầu để thay đổi toàn bộ chuỗi
+                  </a>
+                )}
+                <ScheduledActions now={now} booking={booking} customer reload={loadBookings} />
+                {!booking.dispatch?.scheduled &&
+                  booking.dispatch?.instant &&
+                  ['SEARCHING_CAREGIVER', 'WAITING_CAREGIVER'].includes(booking.status) && (
+                    <div className="space-y-2 text-sm">
+                      {booking.dispatch.instant.phase === 'choice' ? (
+                        <>
+                          <p>
+                            Chưa tìm được người. Chọn trước{' '}
+                            {new Date(booking.dispatch.deadline).toLocaleTimeString('vi-VN')} hoặc
+                            hủy miễn phí.
+                          </p>
+                          {(booking.dispatch.instant.asap ||
+                            Date.parse(booking.startTime) > now) && (
+                            <button
+                              className="font-medium text-accent-ink"
+                              disabled={workingId === booking.id}
+                              onClick={() => choose(booking.id, 'wait')}
+                            >
+                              Chờ thêm tối đa 15 phút
+                            </button>
+                          )}
+                          <form
+                            className="flex flex-wrap items-center gap-2"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              void choose(
+                                booking.id,
+                                'schedule',
+                                String(new FormData(e.currentTarget).get('start')),
+                              );
+                            }}
+                          >
+                            <input
+                              className="rounded border border-hairline p-2"
+                              aria-label="Giờ đặt trước"
+                              name="start"
+                              type="datetime-local"
+                              required
+                            />
+                            <button
+                              className="font-medium text-accent-ink"
+                              disabled={workingId === booking.id}
+                            >
+                              Đặt trước sau hơn 60 phút
+                            </button>
+                          </form>
+                        </>
+                      ) : (
+                        <p>
+                          Đang tìm nhân viên Online đến{' '}
+                          {new Date(booking.dispatch.deadline).toLocaleTimeString('vi-VN')}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                {booking.status === 'CONFIRMED' && booking.dispatch?.instant?.departure && (
+                  <JourneyPanel
+                    key={
+                      booking.id +
+                      '-' +
+                      booking.caregiverId +
+                      '-' +
+                      booking.dispatch.instant.departure.from
+                    }
+                    booking={booking}
+                  />
+                )}
+                <ShiftPanel booking={booking} customer reload={loadBookings} />
                 {booking.cancelReason && (
                   <p className="text-[13px] text-ink-muted">Lý do: {booking.cancelReason}</p>
                 )}
 
                 {booking.status === 'NO_CAREGIVER_AVAILABLE' && (
                   <p className="text-[13px] text-ink-secondary">
-                    Chưa có nhân viên khai ca rảnh phù hợp với khung giờ này. Bạn có thể chọn khung
-                    giờ hoặc dịch vụ khác
+                    Chưa có nhân viên phù hợp với khung giờ này. Bạn có thể chọn khung giờ hoặc dịch
+                    vụ khác
                   </p>
                 )}
 
+                {booking.status === 'CONFIRMED' &&
+                  booking.requiresArrival &&
+                  ['CASH', 'WALLET'].includes(booking.paymentProvider ?? '') &&
+                  now < Date.parse(booking.endTime) &&
+                  now - Date.parse(booking.startTime) >= 900000 && (
+                    <div className="flex flex-wrap items-center gap-4 rounded-lg bg-surface p-4 text-sm">
+                      <span>
+                        {booking.attendance?.wait
+                          ? 'Đang chờ nhân viên'
+                          : 'Nhân viên chưa xác nhận đã đến'}
+                      </span>
+                      {(['wait', 'replace'] as const)
+                        .filter(
+                          (action) =>
+                            action === 'wait' || Date.parse(booking.endTime) > now + 900000,
+                        )
+                        .map((action) => (
+                          <button
+                            key={action}
+                            disabled={workingId !== null}
+                            className="font-medium text-accent-ink"
+                            onClick={async () => {
+                              setWorkingId(booking.id);
+                              try {
+                                await bookingsApi.attendance(booking.id, action);
+                                await loadBookings();
+                              } catch (e) {
+                                setError(
+                                  e instanceof Error ? e.message : 'Không cập nhật được lịch',
+                                );
+                              } finally {
+                                setWorkingId(null);
+                              }
+                            }}
+                          >
+                            {action === 'wait' ? 'Tiếp tục chờ' : 'Tìm người thay thế'}
+                          </button>
+                        ))}
+                      <span>
+                        Bạn có thể hủy miễn phí.{' '}
+                        {Date.parse(booking.endTime) > now + 900000
+                          ? 'Nếu đổi người, giờ bắt đầu mới là 15 phút nữa và giờ kết thúc giữ nguyên.'
+                          : 'Còn tối đa 15 phút nên không thể đổi người.'}
+                      </span>
+                    </div>
+                  )}
+                {booking.status === 'ARRIVED' &&
+                  booking.arrivedAt &&
+                  Date.parse(booking.arrivedAt) <= Date.parse(booking.startTime) && (
+                    <p className="text-sm text-ink-secondary">
+                      Hủy từ giờ bắt đầu ca sẽ mất{' '}
+                      {formatVnd(
+                        Math.round(Number(booking.grossAmount ?? booking.totalAmount) / 10),
+                      )}{' '}
+                      và không hoàn mã ưu đãi.
+                    </p>
+                  )}
+                {booking.seriesId && (
+                  <p className="text-sm text-ink-secondary">
+                    Lịch tuần · {booking.seriesId.slice(0, 8)}
+                    {!booking.caregiverId && !booking.dispatch?.replacing && canCancel
+                      ? ' · Hủy sẽ áp dụng cho cả chuỗi đang tìm'
+                      : ''}
+                  </p>
+                )}
+                {booking.caregiverId && booking.status === 'COMPLETED' && (
+                  <div className="flex flex-wrap gap-4 text-sm">
+                    <button
+                      className="font-medium text-accent-ink"
+                      onClick={() =>
+                        bookingsApi
+                          .favorite(
+                            booking.caregiverId!,
+                            !favorites.some((v) => v.id === booking.caregiverId),
+                          )
+                          .then(setFavorites)
+                          .catch(() => setError('Không lưu được lựa chọn'))
+                      }
+                    >
+                      {favorites.some((v) => v.id === booking.caregiverId)
+                        ? 'Bỏ yêu thích'
+                        : 'Thêm vào yêu thích'}
+                    </button>
+                    {favorites.some((v) => v.id === booking.caregiverId) && (
+                      <Link
+                        to={`/booking?serviceId=${booking.serviceId}&preferredId=${booking.caregiverId}`}
+                      >
+                        Đặt lại nhân viên này
+                      </Link>
+                    )}
+                  </div>
+                )}
                 {(canCancel || canViewRecords) && (
                   <div className="flex flex-wrap items-center gap-2 pt-1">
                     {canViewRecords && (
@@ -449,7 +717,7 @@ export function CustomerBookingsPage() {
                   </div>
                 )}
 
-                {isCancelling && (
+                {canCancel && isCancelling && (
                   <div className="space-y-2.5 rounded-[10px] bg-surface p-3">
                     <input
                       type="text"
@@ -520,7 +788,9 @@ export function CustomerBookingsPage() {
                                   {vitals.join(' · ')}
                                 </p>
                               )}
-                              <p className="text-[13px] leading-5 text-ink">{rec.content}</p>
+                              <p className="whitespace-pre-wrap break-words text-[13px] leading-5 text-ink">
+                                {rec.content}
+                              </p>
                             </li>
                           );
                         })}

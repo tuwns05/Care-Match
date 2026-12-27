@@ -1,7 +1,17 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Param,
+  ParseUUIDPipe,
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { InternalKeyGuard, InternalRoute } from '@app/common';
 import {
+  AssignSlotsDto,
   AvailableCaregiversQueryDto,
   BookingSlotLockDto,
   HoldScheduleDto,
@@ -20,6 +30,16 @@ export class SchedulesInternalController {
   @ApiOperation({ summary: 'Danh sách caregiver_id có ca trống trong khung giờ' })
   getAvailableCaregivers(@Query() query: AvailableCaregiversQueryDto) {
     return this.schedulesService.getAvailableCaregivers(query);
+  }
+
+  @Post('assign')
+  assign(@Body() dto: AssignSlotsDto) {
+    return this.schedulesService.assign(dto);
+  }
+
+  @Get('free/:id')
+  free(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.schedulesService.free(id);
   }
 
   @Post('hold')

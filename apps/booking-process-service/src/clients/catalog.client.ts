@@ -13,6 +13,7 @@ export interface CatalogServiceItem {
 }
 
 export interface CatalogPromotionItem {
+  oncePerCustomer?: boolean;
   id: string;
   code: string;
   name: string;

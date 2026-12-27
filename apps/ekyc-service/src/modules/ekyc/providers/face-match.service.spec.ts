@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { FaceMatchService } from './face-match.service';
+import { FaceMatchService, followsTurns } from './face-match.service';
 
 describe('FaceMatchService', () => {
   const service = new FaceMatchService();
@@ -12,6 +12,9 @@ describe('FaceMatchService', () => {
       .toBuffer();
     const blankUrl = `data:image/jpeg;base64,${blankBuf.toString('base64')}`;
 
+    expect(await service.verifySession(blankUrl, [blankUrl, blankUrl, blankUrl], 'left')).toBe(
+      'retry',
+    );
     const res = await service.compareFaces(blankUrl, blankUrl);
     expect(res.frontFaceDetected).toBe(false);
     expect(res.selfieFaceDetected).toBe(false);
@@ -19,6 +22,12 @@ describe('FaceMatchService', () => {
     expect(res.similarityScore).toBe(0);
   }, 20000);
 
+  it('checks both head turns against the requested order', () => {
+    expect(followsTurns([0, 0.24, -0.2], 'left')).toBe(true);
+    expect(followsTurns([0, 0.24, -0.2], 'right')).toBe(false);
+    expect(followsTurns([0, -0.2, 0.21], 'right')).toBe(true);
+    expect(followsTurns([0, 0, 0], 'left')).toBe(false);
+  });
   it('classifies euclidean face distances accurately into MATCH, NEEDS_REVIEW, and MISMATCH', () => {
     const samePerson = service.classifyDistance(0.36);
     expect(samePerson.outcome).toBe('MATCH');

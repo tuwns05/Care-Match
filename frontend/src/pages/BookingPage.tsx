@@ -14,9 +14,11 @@ import {
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
+import { LocationFields } from '../components/LocationFields';
 import { catalogApi } from '../api/catalog.api';
 import { profileApi } from '../api/profile.api';
-import { bookingsApi } from '../api/bookings.api';
+import { bookingsApi, type BookingRules } from '../api/bookings.api';
+import { bookingWindow } from './booking-window';
 import { useAuth } from '../contexts/AuthContext';
 import {
   formatUserCertLabel,
@@ -62,7 +64,7 @@ const SERVICE_CATEGORIES: Array<{
 function getTomorrowDate(): string {
   const d = new Date();
   d.setDate(d.getDate() + 1);
-  return d.toISOString().slice(0, 10);
+  return d.toLocaleDateString('sv-SE');
 }
 
 export function BookingPage() {
@@ -82,7 +84,58 @@ export function BookingPage() {
   const [symptomNote, setSymptomNote] = useState('');
   const [workDate, setWorkDate] = useState(getTomorrowDate);
   const [startHour, setStartHour] = useState('08:00');
+  const [preferredId, prefer] = useState(searchParams.get('preferredId') ?? '');
+  const [fallback, allowFallback] = useState(false);
+  const [favorites, setFavorites] = useState<{ id: string; name: string }[]>([]);
+  const [slots, setSlots] = useState<{ startTime: string; endTime: string }[]>([]);
+  const [weeks, repeat] = useState(1);
+  const [offsets, days] = useState<number[]>([]);
+  const [asap, setAsap] = useState(false);
+  const [rules, setRules] = useState<BookingRules>();
+  const [rulesFailed, setRulesFailed] = useState(false);
+  useEffect(() => {
+    bookingsApi
+      .rules()
+      .then((r) => setRules(r.enabled ? r : { ...r, weeks: 8, slots: 56, days: 60 }))
+      .catch(() => setRulesFailed(true));
+  }, []);
+  const [showPaymentConfirm, setShowPaymentConfirm] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (showPaymentConfirm) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 10000);
+    return () => window.clearInterval(timer);
+  }, [showPaymentConfirm]);
+  const startAt = asap ? now + 60_000 : Date.parse(workDate + 'T' + startHour);
+  const {
+    instant,
+    count,
+    last,
+    limit,
+    error: scheduleError,
+  } = bookingWindow(now, startAt, weeks, offsets, rules ?? { weeks: 1, days: 1, slots: 1 });
+  const needsInstantConsent = instant && (!!preferredId || weeks > 1);
+  useEffect(() => {
+    bookingsApi
+      .favorites()
+      .then(setFavorites)
+      .catch(() => setError('Không tải được mục yêu thích'));
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    if (preferredId && rules?.enabled === false)
+      bookingsApi
+        .free(preferredId)
+        .then((v) => {
+          if (alive) setSlots(v);
+        })
+        .catch(() => setError('Không tải được lịch rảnh'));
+    return () => {
+      alive = false;
+    };
+  }, [preferredId, rules]);
   const [durationHours, setDurationHours] = useState(2);
+  const [point, setPoint] = useState({ lat: '', lon: '' });
   const [address, setAddress] = useState('');
 
   const [promoCode, setPromoCode] = useState('');
@@ -97,7 +150,6 @@ export function BookingPage() {
     provider: 'WALLET' | 'CASH';
   } | null>(null);
   const [paymentProvider, setPaymentProvider] = useState<'WALLET' | 'CASH'>('WALLET');
-  const [showPaymentConfirm, setShowPaymentConfirm] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -188,7 +240,9 @@ export function BookingPage() {
     setDurationHours((prev) => Math.max(prev, svc.minDurationHours || 1));
   };
 
-  const subtotal = selectedService ? selectedService.unitPrice * durationHours : 0;
+  const subtotal = selectedService
+    ? selectedService.unitPrice * (selectedService.unitType === 'HOUR' ? durationHours : 1)
+    : 0;
   const discount = useMemo(() => {
     if (!appliedPromo || subtotal <= 0) return 0;
     if (appliedPromo.discountType === 'PERCENT') {
@@ -196,7 +250,7 @@ export function BookingPage() {
     }
     return Math.min(subtotal, appliedPromo.discountValue);
   }, [appliedPromo, subtotal]);
-  const totalAmount = Math.max(0, subtotal - discount);
+  const totalAmount = subtotal * (count - 1) + Math.max(0, subtotal - discount);
 
   const handleApplyPromo = async () => {
     if (!promoCode.trim()) return;
@@ -223,6 +277,7 @@ export function BookingPage() {
       setError('Vui lòng chọn hồ sơ người được chăm sóc');
       return;
     }
+    if (needsInstantConsent || scheduleError || (!instant && !rules)) return;
     if (!address.trim()) {
       setError('Vui lòng nhập địa chỉ chăm sóc');
       return;
@@ -239,18 +294,31 @@ export function BookingPage() {
     setError(null);
     setPaymentError(null);
     try {
-      const start = new Date(`${workDate}T${startHour}:00`);
+      const start = asap ? new Date(Date.now() + 60000) : new Date(`${workDate}T${startHour}:00`);
+      if (
+        !asap &&
+        (start.getTime() <= Date.now() || instant !== start.getTime() <= Date.now() + 3600000)
+      ) {
+        setShowPaymentConfirm(false);
+        setError('Giờ hẹn đã qua hoặc chuyển sang đặt ngay. Vui lòng kiểm tra lại lịch.');
+        return;
+      }
       const end = new Date(start);
       end.setHours(end.getHours() + durationHours);
       const booking = await bookingsApi.create({
         patientId: selectedPatient.id,
+        asap,
+        preferredId: instant ? undefined : preferredId || undefined,
+        fallback,
+        weeks: instant ? 1 : weeks,
+        offsets: instant ? [] : offsets,
         serviceId: selectedService.id,
         symptomNote,
         startTime: start.toISOString(),
         endTime: end.toISOString(),
         serviceAddress: address.trim(),
-        serviceLat: 13.983333,
-        serviceLon: 108.0,
+        serviceLat: Number(point.lat),
+        serviceLon: Number(point.lon),
         promotionCode: appliedPromo?.code,
         totalAmount,
         paymentProvider,
@@ -260,13 +328,16 @@ export function BookingPage() {
       setBookingResult({
         noCaregiver,
         provider: paymentProvider,
-        message: noCaregiver
-          ? paymentProvider === 'CASH'
-            ? `Đã lưu đơn #${shortCode} nhưng hiện chưa có nhân viên khai ca rảnh phù hợp khung giờ này. Chưa phát sinh thu tiền`
-            : `Đơn #${shortCode} chưa tìm được nhân viên phù hợp khung giờ này. Tiền thanh toán sẽ được hoàn về ví`
-          : paymentProvider === 'CASH'
-            ? `Đặt lịch thành công. Mã đơn #${shortCode} đang chờ nhân viên nhận lịch. Bạn sẽ thanh toán tiền mặt khi hoàn tất ca`
-            : `Thanh toán ví thành công. Mã đơn #${shortCode} đang chờ nhân viên nhận lịch`,
+        message:
+          booking.status === 'CONFIRMED'
+            ? 'Đã xác nhận lịch chăm sóc với nhân viên.'
+            : noCaregiver
+              ? paymentProvider === 'CASH'
+                ? `Đã lưu đơn #${shortCode} nhưng hiện chưa có nhân viên phù hợp khung giờ này. Chưa phát sinh thu tiền`
+                : `Đơn #${shortCode} chưa tìm được nhân viên phù hợp khung giờ này. Khoản tạm giữ sẽ được giải phóng`
+              : paymentProvider === 'CASH'
+                ? `Đặt lịch thành công. Mã đơn #${shortCode} đang chờ nhân viên nhận lịch. Bạn sẽ thanh toán tiền mặt khi hoàn tất ca`
+                : `Đã tạm giữ tiền trong ví. Mã đơn #${shortCode} đang chờ nhân viên nhận lịch`,
       });
       setShowPaymentConfirm(false);
     } catch (err) {
@@ -520,6 +591,36 @@ export function BookingPage() {
           {/* Step 3: Schedule, Address & Promotion */}
           <section className="space-y-4 border-t border-hairline pt-6">
             <h2 className="text-[17px] font-medium text-ink">3. Thời gian và địa điểm chăm sóc</h2>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={asap} onChange={(e) => setAsap(e.target.checked)} />
+              Càng sớm càng tốt trong 60 phút tới
+            </label>
+            {needsInstantConsent && (
+              <div className="space-y-2 rounded-xl bg-accent-soft p-3 text-sm">
+                <p>
+                  Giờ hẹn nằm trong 60 phút tới. Chọn giờ muộn hơn để giữ lựa chọn nhân viên hoặc
+                  lịch tuần.
+                </p>
+                <button
+                  type="button"
+                  className="font-medium text-accent-ink underline"
+                  onClick={() => {
+                    prefer('');
+                    allowFallback(false);
+                    repeat(1);
+                    days([]);
+                  }}
+                >
+                  Chuyển sang một ca và tìm nhân viên Online
+                </button>
+              </div>
+            )}
+            {instant && (
+              <p className="text-sm text-ink-secondary">
+                Đặt ngay · Hệ thống tìm nhân viên Online cho một ca. Theo dõi trong Lịch đã đặt để
+                chọn cách tiếp tục sau 90 giây.
+              </p>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-3">
               <div className="space-y-1.5">
@@ -528,7 +629,10 @@ export function BookingPage() {
                 </label>
                 <input
                   id="workDate"
+                  disabled={asap}
                   type="date"
+                  min={new Date(now).toLocaleDateString('sv-SE')}
+                  max={rules ? new Date(limit).toLocaleDateString('sv-SE') : undefined}
                   required
                   value={workDate}
                   onChange={(e) => {
@@ -544,6 +648,7 @@ export function BookingPage() {
                 </label>
                 <input
                   id="startHour"
+                  disabled={asap}
                   type="time"
                   required
                   value={startHour}
@@ -590,6 +695,7 @@ export function BookingPage() {
                   value={address}
                   onChange={(e) => {
                     setAddress(e.target.value);
+                    if (point.lat || point.lon) setPoint({ lat: '', lon: '' });
                   }}
                   placeholder="Số nhà, đường, phường/xã, quận/huyện"
                   className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface pl-10 pr-3.5 text-[14px] text-ink placeholder:text-ink-muted focus:border-accent focus:bg-page"
@@ -597,6 +703,149 @@ export function BookingPage() {
               </div>
             </div>
 
+            <div className="space-y-1.5">
+              {rules && !instant && (
+                <p className="text-sm text-ink-secondary">
+                  Đặt trước tối đa {rules.days} ngày, tính đến ca cuối. Mỗi chuỗi tối đa{' '}
+                  {rules.weeks} tuần và {rules.slots} ca.
+                </p>
+              )}
+              {!rules && !instant && (
+                <p role="status">
+                  {rulesFailed
+                    ? 'Không tải được giới hạn đặt trước. Hãy tải lại trang.'
+                    : 'Đang tải giới hạn đặt trước…'}
+                </p>
+              )}
+              {(instant || rules) && scheduleError && (
+                <p role="alert" className="text-sm text-status-err">
+                  {scheduleError}
+                </p>
+              )}
+              {!instant && rules && (
+                <>
+                  <label className="block text-sm font-medium">
+                    Người chăm sóc
+                    <select
+                      className="mt-1 block h-10 w-full rounded-lg border border-hairline bg-page px-3"
+                      value={preferredId}
+                      onChange={(e) => {
+                        prefer(e.target.value);
+                        setSlots([]);
+                      }}
+                    >
+                      <option value="">Tự động tìm nhân viên</option>
+                      {favorites.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {preferredId && (
+                    <div className="space-y-2 py-2 text-sm">
+                      <label className="flex gap-2">
+                        <input
+                          type="checkbox"
+                          checked={fallback}
+                          onChange={(e) => allowFallback(e.target.checked)}
+                        />
+                        Tự tìm người khác nếu nhân viên này không nhận
+                      </label>
+                      {rules.enabled ? (
+                        <p>Lời mời được gửi riêng, kể cả khi nhân viên chưa khai lịch rảnh.</p>
+                      ) : (
+                        <>
+                          <p>Lịch rảnh gần giờ đã chọn</p>
+                          <div className="flex flex-wrap gap-2">
+                            {slots.length === 0 && 'Chưa có khung giờ trống'}
+                            {[...slots]
+                              .sort(
+                                (a, b) =>
+                                  Math.abs(
+                                    Date.parse(a.startTime) -
+                                      Date.parse(workDate + 'T' + startHour),
+                                  ) -
+                                  Math.abs(
+                                    Date.parse(b.startTime) -
+                                      Date.parse(workDate + 'T' + startHour),
+                                  ),
+                              )
+                              .slice(0, 5)
+                              .map((v) => {
+                                const t = new Date(v.startTime);
+                                return (
+                                  <button
+                                    type="button"
+                                    className="rounded-lg border border-hairline px-3 py-2"
+                                    key={v.startTime}
+                                    onClick={() => {
+                                      setWorkDate(t.toLocaleDateString('sv-SE'));
+                                      setStartHour(t.toTimeString().slice(0, 5));
+                                    }}
+                                  >
+                                    {t.toLocaleDateString('vi-VN')} · {t.toTimeString().slice(0, 5)}
+                                    –{new Date(v.endTime).toTimeString().slice(0, 5)}
+                                  </button>
+                                );
+                              })}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                  <fieldset className="space-y-2 py-3 text-sm">
+                    <legend className="font-medium">Lặp theo tuần</legend>
+                    <select
+                      value={weeks}
+                      onChange={(e) => {
+                        repeat(Number(e.target.value));
+                        days([]);
+                      }}
+                      className="rounded-lg border border-hairline bg-page px-3 py-2"
+                    >
+                      {Array.from({ length: rules.weeks }, (_, i) => (
+                        <option key={i} value={i + 1}>
+                          {i === 0 ? 'Một lần' : i + 1 + ' tuần'}
+                        </option>
+                      ))}
+                    </select>
+                    {weeks > 1 && (
+                      <>
+                        <div className="flex flex-wrap gap-3">
+                          {Array.from({ length: 7 }, (_, i) => (
+                            <label key={i} className="flex gap-1">
+                              <input
+                                type="checkbox"
+                                disabled={i === 0}
+                                checked={i === 0 || offsets.includes(i)}
+                                onChange={(e) =>
+                                  days(
+                                    e.target.checked
+                                      ? [...offsets, i]
+                                      : offsets.filter((v) => v !== i),
+                                  )
+                                }
+                              />
+                              {
+                                ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][
+                                  (new Date(workDate + 'T12:00').getDay() + i) % 7
+                                ]
+                              }
+                            </label>
+                          ))}
+                        </div>
+                        <p>
+                          {count} ca đến {new Date(last).toLocaleDateString('vi-VN')} · Một nhân
+                          viên nhận trọn lịch. Mã giảm giá áp dụng cho ca đầu.
+                        </p>
+                      </>
+                    )}
+                  </fieldset>
+                </>
+              )}
+              <LocationFields value={point} onChange={setPoint} />
+            </div>
             <div className="space-y-1.5">
               <label htmlFor="promo" className="block text-[13px] font-medium text-ink">
                 Mã khuyến mãi (không bắt buộc)
@@ -674,14 +923,15 @@ export function BookingPage() {
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-ink-secondary">Thời gian</dt>
                 <dd className="font-mono text-[13px] tabular-nums text-ink">
-                  {workDate} · {startHour} ({durationHours}h)
+                  {asap ? 'Sớm nhất trong 60 phút' : workDate + ' · ' + startHour} ({durationHours}
+                  h)
                 </dd>
               </div>
 
               <div className="border-t border-hairline pt-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <dt className="text-ink-secondary">Tạm tính</dt>
-                  <dd className="font-mono tabular-nums text-ink">{formatVnd(subtotal)}</dd>
+                  <dd className="font-mono tabular-nums text-ink">{formatVnd(subtotal * count)}</dd>
                 </div>
                 {discount > 0 && (
                   <div className="flex items-center justify-between text-accent-ink">
@@ -728,16 +978,23 @@ export function BookingPage() {
 
             <button
               type="submit"
-              disabled={Boolean(matchedCriticalKeyword) || !selectedService || submittingBooking}
+              disabled={
+                needsInstantConsent ||
+                Boolean(scheduleError) ||
+                (!instant && !rules) ||
+                Boolean(matchedCriticalKeyword) ||
+                !selectedService ||
+                submittingBooking
+              }
               className="inline-flex h-12 w-full items-center justify-center rounded-[10px] bg-accent px-5 text-[15px] font-medium text-white transition-[background-color,transform] duration-150 ease-standard hover:bg-accent-hover active:scale-[0.98] disabled:opacity-50"
             >
               {submittingBooking
                 ? paymentProvider === 'CASH'
                   ? 'Đang đặt lịch'
-                  : 'Đang thanh toán'
+                  : 'Đang tạm giữ tiền'
                 : paymentProvider === 'CASH'
                   ? 'Đặt lịch · Trả tiền mặt'
-                  : 'Thanh toán bằng ví'}
+                  : 'Đặt lịch · Tạm giữ tiền trong ví'}
             </button>
 
             <div className="flex items-start gap-2 text-[12px] leading-[1.5] text-ink-muted">
@@ -745,7 +1002,7 @@ export function BookingPage() {
               <span>
                 {paymentProvider === 'CASH'
                   ? 'Hệ thống tự động gửi yêu cầu tới nhân viên phù hợp gần bạn nhất. Bạn thanh toán tiền mặt trực tiếp khi nhân viên hoàn tất ca'
-                  : 'Hệ thống tự động gửi yêu cầu tới nhân viên phù hợp gần bạn nhất. Số tiền sẽ được hoàn về ví nếu chưa có người nhận ca'}
+                  : 'Tiền được tạm giữ khi đặt lịch và chỉ thu khi hoàn tất ca. Nếu không tìm được nhân viên, khoản giữ sẽ được giải phóng.'}
               </span>
             </div>
 
@@ -768,7 +1025,7 @@ export function BookingPage() {
                       ? 'Chưa có nhân viên khả dụng'
                       : bookingResult.provider === 'CASH'
                         ? 'Đặt lịch thành công'
-                        : 'Thanh toán và đặt lịch thành công'}
+                        : 'Đã tạo yêu cầu và tạm giữ tiền'}
                   </span>
                 </div>
                 <p className="leading-[1.55] text-ink-secondary">{bookingResult.message}</p>
@@ -806,12 +1063,12 @@ export function BookingPage() {
                     <h2 id="wallet-payment-title" className="text-[18px] font-semibold text-ink">
                       {paymentProvider === 'CASH'
                         ? 'Xác nhận đặt lịch trả tiền mặt'
-                        : 'Xác nhận thanh toán bằng ví'}
+                        : 'Xác nhận tạm giữ tiền'}
                     </h2>
                     <p className="mt-1 text-[13px] text-ink-muted">
                       {paymentProvider === 'CASH'
                         ? 'Không trừ ví lúc đặt — bạn thanh toán tiền mặt khi hoàn tất ca'
-                        : 'Số tiền sẽ được trừ khỏi ví sau khi bạn xác nhận'}
+                        : 'Số dư khả dụng sẽ giảm tương ứng. Tiền chỉ được thu khi hoàn tất ca.'}
                     </p>
                   </div>
                   <button
@@ -837,12 +1094,19 @@ export function BookingPage() {
                   <div className="flex justify-between gap-4">
                     <span className="text-ink-secondary">Thời gian</span>
                     <span className="text-right font-mono text-ink">
-                      {workDate} · {startHour} ({durationHours}h)
+                      {asap ? 'Sớm nhất trong 60 phút' : workDate + ' · ' + startHour} (
+                      {durationHours}h)
                     </span>
                   </div>
+                  {count > 1 && (
+                    <p>
+                      {count} ca trong {weeks} tuần · Ca cuối ngày{' '}
+                      {new Date(last).toLocaleDateString('vi-VN')}
+                    </p>
+                  )}
                   <div className="flex justify-between border-t border-hairline pt-3">
                     <span className="font-medium text-ink">
-                      {paymentProvider === 'CASH' ? 'Thu khi xong ca' : 'Thanh toán'}
+                      {paymentProvider === 'CASH' ? 'Thu khi xong ca' : 'Tạm giữ'}
                     </span>
                     <span className="font-mono text-[18px] font-semibold text-accent-ink">
                       {formatVnd(totalAmount)}
@@ -874,11 +1138,7 @@ export function BookingPage() {
                     disabled={submittingBooking}
                     className="h-11 rounded-[9px] bg-accent text-[14px] font-semibold text-white disabled:opacity-60"
                   >
-                    {submittingBooking
-                      ? 'Đang xử lý...'
-                      : paymentProvider === 'CASH'
-                        ? 'Xác nhận đặt lịch'
-                        : 'Xác nhận thanh toán'}
+                    {submittingBooking ? 'Đang xử lý...' : 'Xác nhận đặt lịch'}
                   </button>
                 </div>
               </div>

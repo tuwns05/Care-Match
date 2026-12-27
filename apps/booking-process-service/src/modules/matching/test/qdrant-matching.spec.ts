@@ -120,6 +120,8 @@ describe('QdrantMatching', () => {
 
     expect(result.mode).toBe(MatchMode.QDRANT);
     expect(result.candidates).toHaveLength(3);
+    const pool = await matching.match({ ...sampleRequest, allCandidates: true });
+    expect(pool.candidates).toHaveLength(4);
     expect(result.candidates[0].caregiverId).toBe('cg-1');
     expect(result.candidates[0].scores.total).toBeGreaterThan(result.candidates[1].scores.total);
     expect(embeddingClient.embedOne).toHaveBeenCalledWith(expect.any(String), 'query');

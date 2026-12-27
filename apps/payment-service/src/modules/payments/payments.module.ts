@@ -1,3 +1,4 @@
+import { BookingLedger } from '../wallet/booking-ledger';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PaymentEntity } from './entities/payment.entity';
@@ -11,6 +12,6 @@ import { WalletModule } from '../wallet/wallet.module';
 @Module({
   imports: [TypeOrmModule.forFeature([PaymentEntity]), WalletModule],
   controllers: [PaymentsController],
-  providers: [PaymentsService, MockProvider, VnpayProvider, PayosProvider],
+  providers: [BookingLedger, PaymentsService, MockProvider, VnpayProvider, PayosProvider],
 })
 export class PaymentsModule {}

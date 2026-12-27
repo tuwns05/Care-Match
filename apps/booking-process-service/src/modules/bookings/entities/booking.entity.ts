@@ -1,11 +1,40 @@
+import type { Shift } from '../shift.service';
+import type { Dispatch } from '../dispatch.policy';
 import { Column, Entity, Index } from 'typeorm';
 import { BookingStatus, MatchMode } from '@app/contracts';
 import { BaseEntity } from '@app/database';
 
-export type BookingPaymentStatus = 'UNPAID' | 'PAID' | 'REFUNDED';
+export type BookingPaymentStatus = 'UNPAID' | 'PAID' | 'REFUNDED' | 'HELD' | 'RELEASED';
 
 @Entity({ name: 'bookings' })
 export class BookingEntity extends BaseEntity {
+  @Column({ type: 'jsonb', nullable: true }) shift: Shift | null;
+  @Column({ type: 'jsonb', nullable: true })
+  dispatch: Dispatch | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  attendance: {
+    due?: boolean;
+    reminded?: boolean;
+    late?: boolean;
+    asked?: boolean;
+    wait?: boolean;
+    reason?: string;
+  } | null;
+
+  @Column({ name: 'series_id', type: 'uuid', nullable: true })
+  seriesId: string | null;
+
+  @Column({ name: 'gross_amount', type: 'bigint', nullable: true })
+  grossAmount: string | null;
+  @Column({ name: 'cancellation_fee', type: 'bigint', default: 0 })
+  cancellationFee: string;
+  @Column({ name: 'voucher_reserved', type: 'boolean', default: false })
+  voucherReserved: boolean;
+
+  @Column({ name: 'unit_rate', type: 'bigint', nullable: true })
+  unitRate: string | null;
+
   @Index()
   @Column({ name: 'customer_id', type: 'uuid' })
   customerId: string;
@@ -73,6 +102,12 @@ export class BookingEntity extends BaseEntity {
 
   @Column({ name: 'cancelled_by', type: 'uuid', nullable: true })
   cancelledBy: string | null;
+
+  @Column({ name: 'requires_arrival', type: 'boolean', default: false })
+  requiresArrival: boolean;
+
+  @Column({ name: 'arrived_at', type: 'timestamptz', nullable: true })
+  arrivedAt: Date | null;
 
   @Column({ name: 'checked_in_at', type: 'timestamptz', nullable: true })
   checkedInAt: Date | null;

@@ -55,11 +55,7 @@ function getInitialShiftSelection() {
   };
 }
 
-function validateShiftInput(
-  workDate: string,
-  startClock: string,
-  endClock: string,
-): string | null {
+function validateShiftInput(workDate: string, startClock: string, endClock: string): string | null {
   const start = new Date(`${workDate}T${startClock}:00`);
   const end = new Date(`${workDate}T${endClock}:00`);
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
@@ -86,7 +82,11 @@ function validateShiftInput(
   return null;
 }
 
-function formatDurationLabel(startClock: string, endClock: string, workDate: string): string | null {
+function formatDurationLabel(
+  startClock: string,
+  endClock: string,
+  workDate: string,
+): string | null {
   const start = new Date(`${workDate}T${startClock}:00`);
   const end = new Date(`${workDate}T${endClock}:00`);
   const diffMin = Math.round((end.getTime() - start.getTime()) / 60_000);
@@ -119,11 +119,7 @@ function formatClock(iso: string): string {
   });
 }
 
-export function ShiftSchedulePanel({
-  onSchedulesChanged,
-}: {
-  onSchedulesChanged?: () => void;
-}) {
+export function ShiftSchedulePanel({ onSchedulesChanged }: { onSchedulesChanged?: () => void }) {
   const initial = useMemo(() => getInitialShiftSelection(), []);
   const todayStr = useMemo(() => getRelativeDateString(0), []);
   const maxDateStr = useMemo(() => getRelativeDateString(MAX_ADVANCE_DAYS), []);
@@ -135,6 +131,7 @@ export function ShiftSchedulePanel({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
+  const [weeks, setWeeks] = useState(1);
   const [workDate, setWorkDate] = useState(initial.workDate);
   const [startClock, setStartClock] = useState(initial.startClock);
   const [endClock, setEndClock] = useState(initial.endClock);
@@ -202,6 +199,7 @@ export function ShiftSchedulePanel({
     setSubmitting(true);
     try {
       await schedulesApi.create({
+        weeks,
         workDate,
         startTime: toLocalIso(workDate, startClock),
         endTime: toLocalIso(workDate, endClock),
@@ -242,7 +240,7 @@ export function ShiftSchedulePanel({
         <div>
           <h2 className="text-[16px] font-medium text-ink">Lịch rảnh của bạn</h2>
           <p className="mt-1 text-[13px] text-ink-secondary">
-            Chỉ ca trống mới được ghép đơn tự động
+            Bạn có thể chọn đơn đặt trước mà không cần khai lịch rảnh.
           </p>
         </div>
         <span className="shrink-0 font-mono text-[12px] tabular-nums text-ink-muted">
@@ -352,6 +350,20 @@ export function ShiftSchedulePanel({
           </div>
         )}
 
+        <label className="block text-sm">
+          Lặp lại cùng thứ
+          <select
+            className="ml-2 rounded-lg border border-hairline bg-page px-2 py-2"
+            value={weeks}
+            onChange={(e) => setWeeks(Number(e.target.value))}
+          >
+            {Array.from({ length: 8 }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {i === 0 ? 'Một lần' : i + 1 + ' tuần'}
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           type="submit"
           disabled={submitting || Boolean(liveValidationError)}

@@ -1,6 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsIn,
+  IsUUID,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Min,
+} from 'class-validator';
 
 export class CreateInternalPaymentDto {
   @ApiProperty({ example: 'booking-uuid' })
@@ -42,4 +51,19 @@ export class RefundInternalPaymentDto {
   @IsOptional()
   @IsString()
   reason?: string;
+}
+
+export class BookingFundsDto {
+  @IsUUID()
+  bookingId: string;
+
+  @IsUUID()
+  customerId: string;
+
+  @IsInt()
+  @Min(1)
+  amount: number;
+
+  @IsIn(['hold', 'capture', 'release'])
+  action: 'hold' | 'capture' | 'release';
 }

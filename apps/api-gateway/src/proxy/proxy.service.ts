@@ -65,6 +65,7 @@ export class ProxyService {
           data: ['GET', 'HEAD'].includes(req.method.toUpperCase()) ? undefined : req.body,
           timeout:
             matched.entry.service === SERVICE_NAMES.EKYC ||
+            matched.targetPath === '/bookings/online/verify' ||
             matched.targetPath.includes('/ocr-certificate')
               ? 30000
               : 8000,
@@ -72,6 +73,10 @@ export class ProxyService {
         }),
       );
 
+      const cacheControl = upstreamRes.headers['cache-control'];
+      if (typeof cacheControl === 'string' && cacheControl.includes('no-store')) {
+        res.setHeader('cache-control', 'private, no-store');
+      }
       const setCookie = upstreamRes.headers['set-cookie'];
       if (setCookie) {
         res.setHeader('set-cookie', setCookie);

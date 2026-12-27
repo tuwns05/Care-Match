@@ -95,6 +95,7 @@ export class PromotionsService {
     this.validateDiscountAndPeriod(dto.discountType, Math.round(dto.discountValue), startAt, endAt);
 
     const entity = this.promotionRepo.create({
+      oncePerCustomer: dto.oncePerCustomer ?? false,
       code,
       name: dto.name.trim(),
       discountType: dto.discountType,
@@ -140,6 +141,7 @@ export class PromotionsService {
       dto.endAt !== undefined ? (dto.endAt ? new Date(dto.endAt) : null) : promo.endAt;
     this.validateDiscountAndPeriod(nextDiscountType, nextDiscountValue, nextStartAt, nextEndAt);
 
+    if (dto.oncePerCustomer !== undefined) promo.oncePerCustomer = dto.oncePerCustomer;
     if (dto.name !== undefined) promo.name = dto.name.trim();
     promo.discountType = nextDiscountType;
     promo.discountValue = nextDiscountValue;

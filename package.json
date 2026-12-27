@@ -16,6 +16,7 @@
     "test": "jest --runInBand",
     "test:unit": "jest --testPathPattern=\"libs/.*\\.spec\\.ts$\"",
     "test:smoke": "jest --runInBand --testPathPattern=\"apps/.*/test/.*\\.(spec|e2e-spec)\\.ts$\"",
+    "test:booking:docker": "node scripts/test-booking-docker.cjs",
     "test:infra": "jest --runInBand --testPathPattern=\"infra/.*\\.spec\\.ts$\"",
     "migration:run": "node scripts/db-runner.js migrate",
     "migration:run:all": "node scripts/db-runner.js migrate all",

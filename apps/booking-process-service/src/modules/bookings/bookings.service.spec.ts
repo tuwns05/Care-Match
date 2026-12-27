@@ -24,7 +24,7 @@ function makeQueryBuilderMock(affected = 1) {
   };
 }
 
-describe('BookingsService (CASH flow)', () => {
+describe('BookingsService', () => {
   let bookingRepo: {
     create: jest.Mock;
     save: jest.Mock;
@@ -39,12 +39,18 @@ describe('BookingsService (CASH flow)', () => {
   let schedulingClient: jest.Mocked<
     Pick<SchedulingClient, 'getAvailableCaregivers' | 'hold' | 'confirm' | 'release' | 'extend'>
   >;
-  let paymentClient: jest.Mocked<Pick<PaymentClient, 'createPayment' | 'settleBooking' | 'refundPayment'>>;
+  let paymentClient: jest.Mocked<
+    Pick<PaymentClient, 'bookingFunds' | 'createPayment' | 'settleBooking' | 'refundPayment'>
+  >;
   let notificationClient: jest.Mocked<Pick<NotificationClient, 'sendNotification'>>;
   let timeoutsService: jest.Mocked<
     Pick<
       BookingTimeoutsService,
-      'scheduleInviteTimeout' | 'cancelInviteTimeout' | 'schedulePaymentTimeout' | 'cancelPaymentTimeout'
+      | 'scheduleReleaseRetry'
+      | 'scheduleInviteTimeout'
+      | 'cancelInviteTimeout'
+      | 'schedulePaymentTimeout'
+      | 'cancelPaymentTimeout'
     >
   >;
   let service: BookingsService;
@@ -64,7 +70,13 @@ describe('BookingsService (CASH flow)', () => {
     matchingPort = {
       match: jest.fn().mockResolvedValue({
         mode: MatchMode.SIMPLE,
-        candidates: [{ caregiverId: 'cg-1', distanceKm: 1, scores: { total: 0.9, specialty: 0.9, distance: 0.9, rating: 0.9, experience: 0.9 } }],
+        candidates: [
+          {
+            caregiverId: 'cg-1',
+            distanceKm: 1,
+            scores: { total: 0.9, specialty: 0.9, distance: 0.9, rating: 0.9, experience: 0.9 },
+          },
+        ],
       }),
     };
     criticalKeywordsChecker = {
@@ -90,14 +102,20 @@ describe('BookingsService (CASH flow)', () => {
       extend: jest.fn().mockResolvedValue(undefined),
     };
     paymentClient = {
-      createPayment: jest.fn().mockResolvedValue({ id: 'pay-1', provider: 'CASH', status: 'COMPLETED' }),
-      settleBooking: jest.fn().mockResolvedValue({ caregiverAmount: 255000, platformAmount: 45000 }),
+      bookingFunds: jest.fn().mockResolvedValue({}),
+      createPayment: jest
+        .fn()
+        .mockResolvedValue({ id: 'pay-1', provider: 'CASH', status: 'COMPLETED' }),
+      settleBooking: jest
+        .fn()
+        .mockResolvedValue({ caregiverAmount: 255000, platformAmount: 45000 }),
       refundPayment: jest.fn().mockResolvedValue(undefined),
     };
     notificationClient = {
       sendNotification: jest.fn().mockResolvedValue(undefined),
     };
     timeoutsService = {
+      scheduleReleaseRetry: jest.fn().mockResolvedValue(undefined),
       scheduleInviteTimeout: jest.fn().mockResolvedValue(undefined),
       cancelInviteTimeout: jest.fn().mockResolvedValue(undefined),
       schedulePaymentTimeout: jest.fn().mockResolvedValue(undefined),
@@ -117,13 +135,185 @@ describe('BookingsService (CASH flow)', () => {
     );
   });
 
+  it('blocks checkout before report and approval, then bills only the approved interval once', async () => {
+    const start = Date.now() - 3600000;
+    const row = {
+      id: 'b',
+      caregiverId: 'cg',
+      customerId: 'customer',
+      paymentProvider: 'WALLET',
+      grossAmount: '240000',
+      unitRate: '120000',
+      startTime: new Date(start),
+      checkedInAt: new Date(start + 600000),
+      endTime: new Date(start + 7200000),
+      status: BookingStatus.IN_PROGRESS,
+      shift: { fields: [], early: 'pending', report: false, approved: 0 },
+    };
+    bookingRepo.findOne.mockResolvedValue(row);
+    const manager = { findOne: async () => row, save: jest.fn(), insert: jest.fn() };
+    Object.assign(bookingRepo, {
+      manager: { transaction: (fn: (m: typeof manager) => unknown) => fn(manager) },
+    });
+    const close = jest.fn().mockResolvedValue({ amount: 60000 });
+    Object.assign(paymentClient, { close });
+    await expect(service.checkOut('b', 'cg', {})).rejects.toThrow();
+    row.shift.early = 'approved';
+    row.shift.approved = start + 2400000;
+    await expect(service.checkOut('b', 'cg', {})).rejects.toThrow();
+    expect(close).not.toHaveBeenCalled();
+    row.shift.report = true;
+    await service.checkOut('b', 'cg', {});
+    await service.checkOut('b', 'cg', {});
+    expect(close).toHaveBeenCalledWith(row, 'complete', 60000);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+  function walletRequest() {
+    const now = Date.now();
+    return {
+      serviceId: 'svc-1',
+      patientId: 'pat-1',
+      symptomNote: 'Chăm sóc',
+      startTime: new Date(now + 86400000).toISOString(),
+      endTime: new Date(now + 93600000).toISOString(),
+      serviceAddress: 'Gia Lai',
+      serviceLat: 13.98,
+      serviceLon: 108,
+      paymentProvider: 'WALLET' as const,
+    };
+  }
+
+  it('rejects past shifts before reserving funds', async () => {
+    await expect(
+      service.createBooking('cust-1', { ...walletRequest(), startTime: new Date(0).toISOString() }),
+    ).rejects.toThrow();
+    expect(paymentClient.bookingFunds).not.toHaveBeenCalled();
+    expect(bookingRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('reserves a wallet booking until checkout and settles via the booking ledger', async () => {
+    const booking = await service.createBooking('cust-1', walletRequest());
+    expect(booking.paymentStatus).toBe('HELD');
+    expect(paymentClient.createPayment).not.toHaveBeenCalled();
+    const active = {
+      ...booking,
+      status: BookingStatus.IN_PROGRESS,
+      caregiverId: 'cg-1',
+      checkedInAt: booking.startTime,
+    };
+    bookingRepo.findOne.mockResolvedValue(active);
+    const m = { findOne: jest.fn().mockResolvedValue(active), save: jest.fn(), insert: jest.fn() };
+    Object.assign(bookingRepo, {
+      manager: { transaction: (fn: (manager: typeof m) => unknown) => fn(m) },
+    });
+    const close = jest.fn().mockResolvedValue({ amount: 300000, caregiverAmount: 255000 });
+    Object.assign(paymentClient, { close });
+    const result = await service.checkOut(booking.id, 'cg-1', {});
+    expect(close).toHaveBeenCalledWith(active, 'complete', 300000);
+    expect(paymentClient.bookingFunds.mock.calls.map(([action]) => action)).toEqual(['hold']);
+    expect(result.booking.paymentStatus).toBe('PAID');
+    await service.checkOut(booking.id, 'cg-1', {});
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases instead of refunding when no candidate is available', async () => {
+    matchingPort.match.mockResolvedValue({ mode: MatchMode.SIMPLE, candidates: [] });
+    const booking = await service.createBooking('cust-1', walletRequest());
+    expect(booking.paymentStatus).toBe('RELEASED');
+    expect(paymentClient.bookingFunds.mock.calls.map(([action]) => action)).toEqual([
+      'hold',
+      'release',
+    ]);
+    expect(paymentClient.refundPayment).not.toHaveBeenCalled();
+  });
+
+  it('queues release retries and never marks unconfirmed releases successful', async () => {
+    matchingPort.match.mockResolvedValue({ mode: MatchMode.SIMPLE, candidates: [] });
+    paymentClient.bookingFunds
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error('offline'));
+    const booking = await service.createBooking('cust-1', walletRequest());
+    expect(booking.paymentStatus).toBe('HELD');
+    expect(timeoutsService.scheduleReleaseRetry).toHaveBeenCalledWith(booking.id);
+    bookingRepo.findOne.mockResolvedValue(booking);
+    await service.retryRelease(booking.id);
+    expect(booking.paymentStatus).toBe('RELEASED');
+    await service.retryRelease(booking.id);
+    expect(paymentClient.bookingFunds).toHaveBeenCalledTimes(3);
+  });
+
+  it('releases a wallet hold when the invitation cannot be scheduled', async () => {
+    timeoutsService.scheduleInviteTimeout.mockRejectedValue(new Error('queue offline'));
+    bookingRepo.update
+      .mockResolvedValueOnce({ affected: 1 })
+      .mockResolvedValueOnce({ affected: 1 })
+      .mockResolvedValueOnce({ affected: 1 })
+      .mockResolvedValueOnce({ affected: 1 })
+      .mockResolvedValue({ affected: 0 });
+    bookingRepo.findOne.mockResolvedValue(null);
+    await expect(service.createBooking('cust-1', walletRequest())).rejects.toThrow('queue offline');
+    expect(paymentClient.bookingFunds.mock.calls.map(([action]) => action)).toEqual([
+      'hold',
+      'release',
+    ]);
+  });
+
+  it('compensates a failure after the wallet hold', async () => {
+    matchingPort.match.mockRejectedValue(new Error('matching unavailable'));
+    await expect(service.createBooking('cust-1', walletRequest())).rejects.toThrow(
+      'matching unavailable',
+    );
+    expect(paymentClient.bookingFunds.mock.calls.map(([action]) => action)).toEqual([
+      'hold',
+      'release',
+    ]);
+  });
+
+  it('requires the assigned caregiver to be within 100 metres, without rounding', async () => {
+    bookingRepo.findOne.mockResolvedValue({
+      id: 'b',
+      status: BookingStatus.CONFIRMED,
+      requiresArrival: true,
+      serviceLat: 0,
+      serviceLon: 0,
+    });
+    await expect(service.arrive('b', 'cg', { lat: 0.00091, lon: 0 })).rejects.toThrow();
+    expect(bookingRepo.update).not.toHaveBeenCalled();
+    const result = await service.arrive('b', 'cg', { lat: 0.00089, lon: 0 });
+    expect(result.status).toBe(BookingStatus.ARRIVED);
+  });
+
+  it('rejects check-in before arrival or before the shift starts', async () => {
+    const current = {
+      id: 'b',
+      caregiverId: 'cg',
+      requiresArrival: true,
+      startTime: new Date(Date.now() - 1000),
+      endTime: new Date(Date.now() + 60000),
+      status: BookingStatus.CONFIRMED,
+    };
+    bookingRepo.findOne.mockResolvedValue(current);
+    await expect(service.checkIn('b', 'cg', {})).rejects.toThrow();
+    bookingRepo.findOne.mockResolvedValue({
+      ...current,
+      status: BookingStatus.ARRIVED,
+      startTime: new Date(Date.now() + 30000),
+    });
+    await expect(service.checkIn('b', 'cg', {})).rejects.toThrow();
+    expect(bookingRepo.update).not.toHaveBeenCalled();
+    bookingRepo.findOne
+      .mockResolvedValueOnce({ ...current, status: BookingStatus.ARRIVED })
+      .mockResolvedValueOnce({ ...current, status: BookingStatus.IN_PROGRESS });
+    expect((await service.checkIn('b', 'cg', {})).status).toBe(BookingStatus.IN_PROGRESS);
+  });
+
   it('creates a CASH booking without deducting wallet and invites a caregiver', async () => {
     const booking = await service.createBooking('cust-1', {
       patientId: 'pat-1',
       serviceId: 'svc-1',
       symptomNote: 'Hỗ trợ sinh hoạt',
-      startTime: '2026-12-22T08:00:00.000Z',
-      endTime: '2026-12-22T10:00:00.000Z',
+      startTime: new Date(Date.now() + 86400000).toISOString(),
+      endTime: new Date(Date.now() + 93600000).toISOString(),
       serviceAddress: 'Gia Lai',
       serviceLat: 13.98,
       serviceLon: 108.0,
@@ -203,7 +393,7 @@ describe('BookingsService (CASH flow)', () => {
     );
 
     expect(paymentClient.refundPayment).not.toHaveBeenCalled();
-    expect(schedulingClient.release).toHaveBeenCalledWith('booking-1');
+    expect(schedulingClient.release).toHaveBeenCalledWith('booking-1', 'cg-1', true);
   });
 
   it('checking out a CASH booking records a CASH payment, marks PAID/COMPLETED, and skips settleBooking', async () => {
@@ -221,12 +411,7 @@ describe('BookingsService (CASH flow)', () => {
 
     const result = await service.checkOut('booking-1', 'cg-1', {});
 
-    expect(paymentClient.createPayment).toHaveBeenCalledWith(
-      'booking-1',
-      'cust-1',
-      300000,
-      'CASH',
-    );
+    expect(paymentClient.createPayment).toHaveBeenCalledWith('booking-1', 'cust-1', 300000, 'CASH');
     expect(bookingRepo.update).toHaveBeenCalledWith(
       { id: 'booking-1', caregiverId: 'cg-1', status: BookingStatus.IN_PROGRESS },
       expect.objectContaining({
@@ -256,6 +441,7 @@ describe('BookingsService (CASH flow)', () => {
 
     const listQb = {
       orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
       skip: jest.fn().mockReturnThis(),
       take: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),

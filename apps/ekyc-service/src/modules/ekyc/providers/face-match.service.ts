@@ -22,7 +22,18 @@ export interface FaceMatchResult {
 
 const IMAGE_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i;
 const SAME_PERSON_MAX_DISTANCE = 0.43;
-const BORDERLINE_MAX_DISTANCE = 0.50;
+const BORDERLINE_MAX_DISTANCE = 0.5;
+
+export function followsTurns(yaw: number[], first: 'left' | 'right') {
+  const sign = first === 'left' ? 1 : -1;
+  return (
+    yaw.length === 3 &&
+    yaw.every(Number.isFinite) &&
+    Math.abs(yaw[0]) <= 0.13 &&
+    (yaw[1] - yaw[0]) * sign >= 0.16 &&
+    (yaw[2] - yaw[0]) * sign <= -0.16
+  );
+}
 
 @Injectable()
 export class FaceMatchService {
@@ -34,7 +45,13 @@ export class FaceMatchService {
       this.loadPromise = (async () => {
         await tf.setBackend('wasm');
         await tf.ready();
-        const modelDir = path.join(process.cwd(), 'node_modules', '@vladmandic', 'face-api', 'model');
+        const modelDir = path.join(
+          process.cwd(),
+          'node_modules',
+          '@vladmandic',
+          'face-api',
+          'model',
+        );
         await faceapi.nets.ssdMobilenetv1.loadFromDisk(modelDir);
         await faceapi.nets.faceLandmark68Net.loadFromDisk(modelDir);
         await faceapi.nets.faceRecognitionNet.loadFromDisk(modelDir);
@@ -44,6 +61,49 @@ export class FaceMatchService {
       });
     }
     return this.loadPromise;
+  }
+
+  // Raw (unmirrored) camera frames. Positive yaw is the user's left.
+  async verifySession(
+    reference: string,
+    frames: string[],
+    first: 'left' | 'right',
+  ): Promise<'match' | 'retry' | 'mismatch'> {
+    await this.ensureModelsLoaded();
+    const known = await this.extractDescriptor(reference, false);
+    if (!known) return 'retry';
+    const yaw: number[] = [];
+    for (const frame of frames) {
+      const raw = Buffer.from(frame.split(',')[1], 'base64');
+      const { data, info } = await sharp(raw, { limitInputPixels: 2000000 })
+        .rotate()
+        .resize({ width: 480, withoutEnlargement: true })
+        .toColourspace('srgb')
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const tensor = tf.tensor3d(new Int32Array(data), [info.height, info.width, 3], 'int32');
+      try {
+        const detections = await faceapi
+          .detectAllFaces(tensor, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.65 }))
+          .withFaceLandmarks()
+          .withFaceDescriptors();
+        if (detections.length !== 1) return 'retry';
+        const face = detections[0],
+          points = face.landmarks.positions;
+        const left = points[36].x,
+          right = points[45].x;
+        if (right - left < 50) return 'retry';
+        const distance = faceapi.euclideanDistance(known, face.descriptor);
+        if (!Number.isFinite(distance)) return 'retry';
+        if (distance > BORDERLINE_MAX_DISTANCE) return 'mismatch';
+        if (distance > SAME_PERSON_MAX_DISTANCE) return 'retry';
+        yaw.push((points[30].x - (left + right) / 2) / (right - left));
+      } finally {
+        tf.dispose(tensor);
+      }
+    }
+    return followsTurns(yaw, first) ? 'match' : 'retry';
   }
 
   async compareFaces(frontImage: string, selfieImage: string): Promise<FaceMatchResult> {

@@ -1,3 +1,11 @@
+import { ScheduledBoardService } from './scheduled-board.service';
+import { ScheduledActionsService } from './scheduled-actions.service';
+import { JourneyService } from './journey.service';
+import { WorkSessionController } from './work-session.controller';
+import { WorkSessionService } from './work-session.service';
+import { ShiftService } from './shift.service';
+import { AttendanceService } from './attendance.service';
+import { DispatchService } from './dispatch.service';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -25,8 +33,15 @@ import { BOOKING_TIMEOUTS_QUEUE, BookingTimeoutsService } from './timeouts/booki
     InternalHttpModule,
     MatchingModule,
   ],
-  controllers: [BookingsController, BookingsInternalController],
+  controllers: [WorkSessionController, BookingsController, BookingsInternalController],
   providers: [
+    ScheduledBoardService,
+    ScheduledActionsService,
+    JourneyService,
+    WorkSessionService,
+    ShiftService,
+    AttendanceService,
+    DispatchService,
     BookingsService,
     BookingTimeoutsService,
     BookingTimeoutsProcessor,

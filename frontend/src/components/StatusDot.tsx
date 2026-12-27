@@ -17,6 +17,7 @@ const STATUS_MAP: Record<string, { label: string; tone: StatusTone }> = {
   SEARCHING_CAREGIVER: { label: 'Đang tìm nhân viên', tone: 'warn' },
   WAITING_CAREGIVER: { label: 'Chờ phản hồi', tone: 'warn' },
   PENDING_PAYMENT: { label: 'Chờ thanh toán', tone: 'warn' },
+  ARRIVED: { label: 'Đã đến', tone: 'ok' },
   CONFIRMED: { label: 'Đã xác nhận', tone: 'ok' },
   IN_PROGRESS: { label: 'Đang thực hiện', tone: 'ok' },
   COMPLETED: { label: 'Hoàn tất', tone: 'ok' },
