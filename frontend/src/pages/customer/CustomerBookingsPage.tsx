@@ -1,3 +1,5 @@
+import { BookingBilling } from '../BookingBilling';
+import { CustomerDispute } from '../AttendanceEvidence';
 import { ScheduledActions } from '../ScheduledActions';
 import { JourneyPanel } from '../JourneyPanel';
 import { useClaims, ClaimPanel } from '../Claims';
@@ -66,6 +68,26 @@ function getPaymentBadge(booking: Booking): { label: string; className: string }
       label: 'Phí hủy · ' + formatVnd(Number(booking.cancellationFee)),
       className: 'border-hairline bg-surface text-ink-secondary',
     };
+  if (booking.billing) {
+    const label =
+      booking.billing.stage === 'PENDING'
+        ? 'Chờ thanh toán'
+        : booking.paymentStatus === 'REFUNDED'
+          ? 'Đã hoàn tiền'
+          : booking.status === 'CANCELLED'
+            ? 'Đã hủy'
+            : (booking.paymentProvider === 'PAYOS'
+                ? 'QR payOS'
+                : booking.paymentProvider === 'CASH'
+                  ? 'Tiền mặt'
+                  : 'Ví') +
+              (booking.billing.stage === 'DEPOSIT'
+                ? ' · Đã cọc'
+                : booking.paymentStatus === 'PAID'
+                  ? ' · Đã thanh toán'
+                  : '');
+    return { label, className: 'border-hairline bg-surface text-ink-secondary' };
+  }
   if (booking.status === 'CANCELLED' && booking.paymentProvider === 'CASH')
     return { label: 'Hủy miễn phí', className: 'border-hairline bg-surface text-ink-secondary' };
   if (booking.paymentStatus === 'HELD' || booking.paymentStatus === 'RELEASED') {
@@ -177,6 +199,10 @@ export function CustomerBookingsPage() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!loading && window.location.hash.startsWith('#booking-'))
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: 'center' });
+  }, [loading]);
   const pendingRoots = new Set(
     bookings
       .filter(
@@ -196,6 +222,8 @@ export function CustomerBookingsPage() {
   const activeShift = bookings.some(
     (b) =>
       b.status === 'IN_PROGRESS' ||
+      b.status === 'PENDING_PAYMENT' ||
+      b.status === 'ARRIVED' ||
       ((b.dispatch?.instant || b.dispatch?.scheduled) &&
         ['CONFIRMED', 'SEARCHING_CAREGIVER', 'WAITING_CAREGIVER'].includes(b.status)),
   );
@@ -376,6 +404,8 @@ export function CustomerBookingsPage() {
               !booking.caregiverId && booking.seriesId && pendingRoots.has(booking.seriesId);
             const canCancel =
               CANCELLABLE_STATUSES.has(booking.status) &&
+              booking.billing?.stage !== 'PENDING' &&
+              !booking.attendance?.evidencePending &&
               !(!booking.caregiverId && (booking.dispatch?.scheduled || pendingSeries));
             const canViewRecords = RECORD_STATUSES.has(booking.status);
             const isCancelling = cancellingId === booking.id;
@@ -534,31 +564,57 @@ export function CustomerBookingsPage() {
                               Chờ thêm tối đa 15 phút
                             </button>
                           )}
-                          <form
-                            className="flex flex-wrap items-center gap-2"
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              void choose(
-                                booking.id,
-                                'schedule',
-                                String(new FormData(e.currentTarget).get('start')),
-                              );
-                            }}
-                          >
-                            <input
-                              className="rounded border border-hairline p-2"
-                              aria-label="Giờ đặt trước"
-                              name="start"
-                              type="datetime-local"
-                              required
-                            />
+                          {booking.billing ? (
                             <button
-                              className="font-medium text-accent-ink"
+                              type="button"
                               disabled={workingId === booking.id}
+                              className="block font-medium text-accent-ink"
+                              onClick={async () => {
+                                if (
+                                  !window.confirm(
+                                    'Hủy miễn phí đơn đặt ngay và mở trang đặt trước để xem báo giá, cọc 10%?',
+                                  )
+                                )
+                                  return;
+                                setWorkingId(booking.id);
+                                try {
+                                  await bookingsApi.cancel(booking.id, 'Đổi sang đặt trước');
+                                  window.location.assign('/booking?serviceId=' + booking.serviceId);
+                                } catch (e) {
+                                  setError(e instanceof Error ? e.message : 'Không thể hủy đơn');
+                                  setWorkingId(null);
+                                }
+                              }}
                             >
-                              Đặt trước sau hơn 60 phút
+                              Hủy miễn phí và đặt lịch mới
                             </button>
-                          </form>
+                          ) : (
+                            <form
+                              className="flex flex-wrap items-center gap-2"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void choose(
+                                  booking.id,
+                                  'schedule',
+                                  String(new FormData(e.currentTarget).get('start')),
+                                );
+                              }}
+                            >
+                              <input
+                                className="rounded border border-hairline p-2"
+                                aria-label="Giờ đặt trước"
+                                name="start"
+                                type="datetime-local"
+                                required
+                              />
+                              <button
+                                className="font-medium text-accent-ink"
+                                disabled={workingId === booking.id}
+                              >
+                                Đặt trước sau hơn 60 phút
+                              </button>
+                            </form>
+                          )}
                         </>
                       ) : (
                         <p>
@@ -581,8 +637,21 @@ export function CustomerBookingsPage() {
                   />
                 )}
                 <ShiftPanel booking={booking} customer reload={loadBookings} />
+                <BookingBilling now={now} booking={booking} reload={loadBookings} />
+                {booking.attendance?.evidencePending && <p>Đang xét báo cáo khách vắng mặt.</p>}
+                {booking.billing &&
+                  booking.paymentProvider === 'CASH' &&
+                  booking.cancelReason === 'CUSTOMER_NO_SHOW' &&
+                  booking.paymentStatus !== 'REFUNDED' && <CustomerDispute id={booking.id} />}
                 {booking.cancelReason && (
-                  <p className="text-[13px] text-ink-muted">Lý do: {booking.cancelReason}</p>
+                  <p className="text-[13px] text-ink-muted">
+                    Lý do:{' '}
+                    {booking.cancelReason === 'CUSTOMER_NO_SHOW'
+                      ? 'Khách vắng mặt'
+                      : booking.cancelReason === 'CAREGIVER_NO_SHOW'
+                        ? 'Nhân viên vắng mặt'
+                        : booking.cancelReason}
+                  </p>
                 )}
 
                 {booking.status === 'NO_CAREGIVER_AVAILABLE' && (
@@ -594,7 +663,7 @@ export function CustomerBookingsPage() {
 
                 {booking.status === 'CONFIRMED' &&
                   booking.requiresArrival &&
-                  ['CASH', 'WALLET'].includes(booking.paymentProvider ?? '') &&
+                  (booking.billing || ['CASH', 'WALLET'].includes(booking.paymentProvider ?? '')) &&
                   now < Date.parse(booking.endTime) &&
                   now - Date.parse(booking.startTime) >= 900000 && (
                     <div className="flex flex-wrap items-center gap-4 rounded-lg bg-surface p-4 text-sm">
@@ -638,7 +707,8 @@ export function CustomerBookingsPage() {
                       </span>
                     </div>
                   )}
-                {booking.status === 'ARRIVED' &&
+                {!booking.billing &&
+                  booking.status === 'ARRIVED' &&
                   booking.arrivedAt &&
                   Date.parse(booking.arrivedAt) <= Date.parse(booking.startTime) && (
                     <p className="text-sm text-ink-secondary">
@@ -719,6 +789,12 @@ export function CustomerBookingsPage() {
 
                 {canCancel && isCancelling && (
                   <div className="space-y-2.5 rounded-[10px] bg-surface p-3">
+                    {booking.billing?.scheduled && (
+                      <p>
+                        Hủy trước giờ hẹn từ 5 giờ được hoàn toàn bộ cọc. Hủy muộn hơn có thể mất
+                        50–100% cọc tùy bằng chứng di chuyển.
+                      </p>
+                    )}
                     <input
                       type="text"
                       value={cancelReason}

@@ -11,9 +11,12 @@ import { AllExceptionsFilter, createValidationPipe } from '@app/common';
 import { EkycStatus, Role } from '@app/contracts';
 import { AppModule } from '../src/app.module';
 import { EkycVerificationEntity } from '../src/modules/ekyc/entities/ekyc-verification.entity';
-import { FaceMatchService, type FaceMatchResult } from '../src/modules/ekyc/providers/face-match.service';
+import {
+  FaceMatchService,
+  type FaceMatchResult,
+} from '../src/modules/ekyc/providers/face-match.service';
 
-const ALL_CHALLENGES = ['turn_right', 'turn_left', 'look_up', 'look_down', 'move_closer'];
+import { LivenessService } from '../src/modules/ekyc/liveness.service';
 
 async function makeSyntheticPngDataUrl(r: number, g: number, b: number): Promise<string> {
   const buf = await sharp({
@@ -70,6 +73,8 @@ describe('eKYC Service E2E Tests', () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
+      .overrideProvider(LivenessService)
+      .useValue({ consume: jest.fn().mockResolvedValue({ score: 0.92, challenges: ['passive'] }) })
       .overrideProvider(FaceMatchService)
       .useValue({
         compareFaces: jest.fn(async () => mockFaceMatchOutcome),
@@ -138,7 +143,7 @@ describe('eKYC Service E2E Tests', () => {
     expect(res.body.issuePlace).toContain('Cảnh sát');
   }, 30000);
 
-  it('auto-approves clean CAREGIVER submission matching OCR and 5 liveness challenges', async () => {
+  it('auto-approves clean CAREGIVER submission matching OCR and server proof', async () => {
     const caregiverId = randomUUID();
     createdUserIds.push(caregiverId);
     const caregiverToken = jwtService.sign({ sub: caregiverId, role: Role.CAREGIVER });
@@ -163,7 +168,7 @@ describe('eKYC Service E2E Tests', () => {
         frontImage: qrFrontImage,
         backImage,
         selfieImage,
-        livenessChallenges: ALL_CHALLENGES,
+        livenessProof: randomUUID(),
       })
       .expect(400);
 
@@ -181,13 +186,13 @@ describe('eKYC Service E2E Tests', () => {
         frontImage: makeTinyImageDataUrl(),
         backImage,
         selfieImage,
-        livenessChallenges: ALL_CHALLENGES,
+        livenessProof: randomUUID(),
       })
       .expect(201);
     expect(rejectedRes.body.status).toBe(EkycStatus.REJECTED);
     expect(rejectedRes.body.failureReason).toBeTruthy();
 
-    // Clean submission matching QR/OCR + all 5 liveness challenges + matching face -> auto VERIFIED
+    // Clean submission matching QR/OCR + server proof + matching face -> auto VERIFIED
     mockFaceMatchOutcome = {
       frontFaceDetected: true,
       selfieFaceDetected: true,
@@ -209,13 +214,13 @@ describe('eKYC Service E2E Tests', () => {
         frontImage: qrFrontImage,
         backImage,
         selfieImage,
-        livenessChallenges: ALL_CHALLENGES,
+        livenessProof: randomUUID(),
       })
       .expect(201);
 
     expect(verifiedRes.body.status).toBe(EkycStatus.VERIFIED);
     expect(verifiedRes.body.verifiedAt).toBeTruthy();
-    expect(verifiedRes.body.livenessChallenges).toEqual(ALL_CHALLENGES);
+    expect(verifiedRes.body.livenessChallenges).toEqual(['passive']);
 
     const after = await request(app.getHttpServer())
       .get('/ekyc/me')
@@ -245,7 +250,7 @@ describe('eKYC Service E2E Tests', () => {
         frontImage: blankFrontImage,
         backImage,
         selfieImage,
-        livenessChallenges: ALL_CHALLENGES,
+        livenessProof: randomUUID(),
       })
       .expect(201);
 
@@ -267,7 +272,7 @@ describe('eKYC Service E2E Tests', () => {
         frontImage: qrFrontImage,
         backImage,
         selfieImage,
-        livenessChallenges: ALL_CHALLENGES,
+        livenessProof: randomUUID(),
       })
       .expect(201);
 
@@ -302,7 +307,7 @@ describe('eKYC Service E2E Tests', () => {
           frontImage: qrFrontImage,
           backImage,
           selfieImage,
-          livenessChallenges: ALL_CHALLENGES,
+          livenessProof: randomUUID(),
         })
         .expect(201);
 

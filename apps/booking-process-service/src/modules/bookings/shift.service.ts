@@ -126,7 +126,12 @@ export class ShiftService {
   async decide(id: string, user: JwtUserPayload, dto: Decision) {
     const notice = await this.db.transaction(async (m) => {
       const b = await m.findOne(Booking, { where: { id }, lock: { mode: 'pessimistic_write' } });
-      if (!b || !b.caregiverId || !b.grossAmount || !['WALLET', 'CASH'].includes(b.paymentProvider))
+      if (
+        !b ||
+        !b.caregiverId ||
+        !b.grossAmount ||
+        (!b.billing && !['WALLET', 'CASH'].includes(b.paymentProvider))
+      )
         invalid('Ca không hợp lệ');
       const now = Date.now(),
         s = b.shift ?? {},

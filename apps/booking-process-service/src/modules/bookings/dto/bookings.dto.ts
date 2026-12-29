@@ -24,7 +24,16 @@ export class SearchChoice {
   @IsIn(['wait', 'schedule']) action: 'wait' | 'schedule';
   @IsOptional() @IsISO8601() startTime?: string;
 }
+export class BillingAction {
+  @IsIn(['refresh', 'balance', 'cancel', 'cash', 'report']) action:
+    'refresh' | 'balance' | 'cancel' | 'cash' | 'report';
+}
 export class CreateBookingDto {
+  @IsOptional() @IsIn(['WALLET', 'PAYOS']) depositProvider?: 'WALLET' | 'PAYOS';
+  @IsOptional() @IsBoolean() debtConsent?: boolean;
+  @IsOptional() @IsInt() @Min(0) quoteTotal?: number;
+  @IsOptional() @IsInt() @Min(0) quoteInitial?: number;
+  @IsOptional() @IsBoolean() quoteScheduled?: boolean;
   @IsOptional() @IsBoolean() asap?: boolean;
   @IsOptional() @IsUUID() preferredId?: string;
   @IsOptional() @IsBoolean() fallback?: boolean;

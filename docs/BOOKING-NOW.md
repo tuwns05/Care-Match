@@ -6,7 +6,7 @@
 
 Các mốc 90 giây và 15 phút chờ thêm trong phần dưới áp dụng cho đơn được tạo dưới dạng đặt ngay. [Quy tắc đặt trước V2](BOOKING.md) áp dụng kể cả khi có kênh Online.
 
-Đặc tả nghiệp vụ câu 57–75. Đợt 9 và 10 đã có phiên Online, phân đơn tức thời và đơn kế tiếp. Đợt 11 đã có xác nhận xuất phát, theo dõi vị trí và tích hợp OSRM. Xem [cấu hình và giới hạn](BOOKING-PLAN.md#cấu-hình-và-kiểm-thử-đợt-11) trước khi thử tuyến đường thực tế. Đọc cùng [đặt trước](BOOKING.md) và [kế hoạch triển khai](BOOKING-PLAN.md).
+Đặc tả nghiệp vụ câu 57–75. Đợt 9 và 10 đã có phiên Online, phân đơn tức thời và đơn kế tiếp. Đợt 11 đã có xác nhận xuất phát, theo dõi vị trí và tích hợp OSRM. Đọc cùng [đặt trước](BOOKING.md) và [kiểm thử thủ công](BOOKING-MANUAL-TEST.md).
 
 ## 1. Phiên nhận đơn của nhân viên
 
@@ -22,7 +22,12 @@ Các mốc 90 giây và 15 phút chờ thêm trong phần dưới áp dụng cho
 
 Từ trạng thái tạm nghỉ có thể tiếp tục nếu phiên còn hợp lệ. Đã Offline thì phải quét lại. Quét mặt mở quyền nhận đơn ngay. Check-in tại địa điểm chăm sóc mới bắt đầu tính tiền.
 
-Hướng kỹ thuật đề xuất là đối chiếu ảnh trực tiếp với selfie eKYC đã duyệt. Máy chủ cấp thử thách dùng một lần và xác minh bằng chứng người thật. Danh sách động tác do trình duyệt gửi lên chưa đủ để cấp phiên. Không gửi ảnh eKYC tới khách.
+### Xác minh khuôn mặt
+
+- **Đăng ký eKYC**. Sau hai mặt CCCD, chọn Bắt đầu quét. MediaPipe tự thu ba ảnh trực diện khác nhau khi có một người trong khung, đủ sáng và giữ yên. Máy chủ cấp lượt quét có hạn 120 giây. Khi đạt kiểm tra, mã kết quả dùng một lần có hiệu lực 10 phút và gắn với tài khoản cùng ảnh đầu. Gửi hồ sơ để đối chiếu ảnh đó với CCCD và kiểm tra OCR. Nếu mã hết hạn, quay lại bước 3.
+- **Vào ca**. Chọn Quét mặt vào phiên, cho phép camera và vị trí. Booking kiểm tra lượt quét, ảnh đã dùng, trạng thái hồ sơ và khóa tài khoản. eKYC đối chiếu ba ảnh với ảnh đăng ký. Nếu nghi ngờ giả mạo hoặc không khớp, lượt sau hướng dẫn nhìn thẳng rồi quay nhẹ theo thứ tự ngẫu nhiên, vẫn tự chụp và kiểm tra mô hình. Lỗi camera hoặc dịch vụ không cấp phiên. Không gửi ảnh eKYC tới khách.
+- **Dịch vụ AI**. Container `liveness` chạy hai mô hình [MiniFASNet](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing/tree/b6d5f04ad78778917853b25c778acef6d5626d15). eKYC gửi ảnh RGB và vùng mặt qua mạng nội bộ, không ghi ảnh xuống đĩa tại dịch vụ AI. Ảnh hồ sơ vẫn được lưu tại eKYC. Redis lưu mã xác minh và dấu vân tay của khung hình đăng ký tối đa 24 giờ. Không lưu giấy tờ trong Redis.
+- **Giới hạn**. Ngưỡng thử nghiệm là trung bình ba khung hình từ 0,85 và mỗi khung từ 0,50. Đây là điểm mô hình, không phải xác suất danh tính chính xác. Trước khi triển khai thật cần đo tỷ lệ nhận nhầm và từ chối nhầm trên thiết bị mục tiêu. Kiểm tra riêng ảnh in, màn hình phát video, camera ảo và ảnh sinh tổng hợp. Mã một lần cùng kiểm tra ảnh trùng chưa chứng minh được toàn bộ nguồn hình là camera thật.
 
 ## 2. Khách chọn thời gian và hệ thống tìm người
 

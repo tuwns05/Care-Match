@@ -1,3 +1,5 @@
+import { cashToCollect } from '../booking-payment';
+import { StaffPayment, Incidents } from '../AttendanceEvidence';
 import { Departure } from '../JourneyPanel';
 import { ShiftPanel } from '../ShiftPanel';
 import { DispatchSettings } from './DispatchSettings';
@@ -6,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ScheduledActions } from '../ScheduledActions';
 import { Link, useSearchParams, useOutletContext } from 'react-router-dom';
 import { bookingsApi, type Booking } from '../../api/bookings.api';
-import { readPosition } from '../../components/LocationFields';
+import { readPosition } from '../../components/position';
 import { ApiError } from '../../api/client';
 import { StatusDot } from '../../components/StatusDot';
 import type { CaregiverShellContext } from '../../layouts/CaregiverShell';
@@ -193,7 +195,7 @@ export function CaregiverBookingsPage() {
         const result = await bookingsApi.checkOut(booking.id);
         setSuccess(
           booking.paymentProvider === 'CASH'
-            ? `Đã hoàn thành ca. Thu trực tiếp ${formatVnd(Number(result.booking.totalAmount))}.` +
+            ? `Đã hoàn thành ca. Thu trực tiếp ${formatVnd(cashToCollect(result.booking.billing ? result.booking : booking))}.` +
                 (result.settlement
                   ? ' Thu nhập sau đối soát ' + formatVnd(result.settlement.caregiverAmount)
                   : '')
@@ -255,6 +257,7 @@ export function CaregiverBookingsPage() {
           <Departure key={b.id} booking={b} reload={loadData} />
         ))}
       <DispatchSettings />
+      <Incidents />
       {activeTab !== 'active' &&
         activeBookings.some(
           (b) =>
@@ -551,13 +554,27 @@ export function CaregiverBookingsPage() {
                             Ghi chú tình trạng
                           </p>
                           <p className="mt-1 text-[13px] leading-5 text-ink">
+                            {booking.serviceLat != null && booking.serviceLon != null && (
+                              <a
+                                className="text-sm font-medium text-accent-ink underline"
+                                href={`https://www.google.com/maps/dir/?api=1&destination=${booking.serviceLat},${booking.serviceLon}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Chỉ đường bằng Google Maps
+                              </a>
+                            )}
                             {booking.symptomNote}
                           </p>
                         </div>
                       )}
 
+                      <StaffPayment booking={booking} reload={loadData} now={now} />
                       <div className="mt-4 flex flex-wrap items-center gap-2">
-                        {booking.status === 'ARRIVED' &&
+                        {(!booking.billing ||
+                          (booking.paymentProvider !== 'CASH' &&
+                            booking.billing.stage === 'READY')) &&
+                          booking.status === 'ARRIVED' &&
                           booking.arrivedAt &&
                           now -
                             Math.max(
@@ -572,7 +589,9 @@ export function CaregiverBookingsPage() {
                               onClick={async () => {
                                 if (
                                   !window.confirm(
-                                    'Bạn đã liên hệ nhưng khách vắng mặt? Thao tác này kết thúc ca và tính phí hủy.',
+                                    booking.billing
+                                      ? 'Bạn đã liên hệ nhưng khách vắng mặt? Thao tác này kết thúc ca.'
+                                      : 'Bạn đã liên hệ nhưng khách vắng mặt? Thao tác này kết thúc ca và tính phí hủy.',
                                   )
                                 )
                                   return;
@@ -596,6 +615,10 @@ export function CaregiverBookingsPage() {
                               type="button"
                               disabled={
                                 workingId !== null ||
+                                booking.attendance?.evidencePending ||
+                                (!needsArrival &&
+                                  booking.billing?.stage === 'DEPOSIT' &&
+                                  booking.paymentProvider !== 'CASH') ||
                                 (needsArrival &&
                                   !!booking.dispatch?.scheduled &&
                                   !booking.dispatch.scheduled.confirmed)
@@ -709,9 +732,10 @@ export function CaregiverBookingsPage() {
                           </span>
                           <StatusDot status={booking.status} />
                           {booking.paymentProvider === 'CASH' &&
+                            booking.status === 'COMPLETED' &&
                             booking.paymentStatus === 'PAID' && (
                               <span className="rounded-[6px] border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
-                                Tiền mặt · Đã thu
+                                Tiền mặt · {formatVnd(cashToCollect(booking))}
                               </span>
                             )}
                         </div>

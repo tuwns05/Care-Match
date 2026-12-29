@@ -9,7 +9,8 @@ type View = {
   lockedUntil: string | null;
   missed: number;
 };
-type Challenge = { challenge: string; first: 'left' | 'right' };
+import type { Challenge } from '../../hooks/useFaceLiveness';
+import { FaceScan } from '../../components/FaceScan';
 const labels: Record<Status, string> = {
   AVAILABLE: 'Đang Online',
   PAUSED: 'Tạm nghỉ',
@@ -48,19 +49,9 @@ export function OnlinePanel({ id }: { id: string }) {
   const [view, setView] = useState<View>();
   const [error, warn] = useState(''),
     [busy, working] = useState(false);
-  const [challenge, show] = useState<Challenge>(),
-    [step, setStep] = useState(0);
-  const video = useRef<HTMLVideoElement>(null),
-    stream = useRef<MediaStream | null>(null);
-  const frames = useRef<string[]>([]);
+  const [challenge, show] = useState<Challenge>();
   const alive = useRef(false);
-  const close = useCallback(() => {
-    stream.current?.getTracks().forEach((t) => t.stop());
-    stream.current = null;
-    frames.current = [];
-    show(undefined);
-    setStep(0);
-  }, []);
+  const close = () => show(undefined);
   const remember = useCallback(
     (s: string | null) => {
       if (s) sessionStorage.setItem(key(id), s);
@@ -78,18 +69,8 @@ export function OnlinePanel({ id }: { id: string }) {
     alive.current = true;
     return () => {
       alive.current = false;
-      stream.current?.getTracks().forEach((t) => t.stop());
-      frames.current = [];
     };
   }, []);
-  useEffect(() => {
-    if (!challenge) return;
-    const timeout = window.setTimeout(() => {
-      close();
-      warn('Lượt quét đã hết hạn. Hãy thử lại.');
-    }, 120000);
-    return () => window.clearTimeout(timeout);
-  }, [challenge, close]);
   useEffect(() => {
     let cancelled = false,
       running = false;
@@ -138,35 +119,12 @@ export function OnlinePanel({ id }: { id: string }) {
     }
   }
   async function begin() {
-    if (!navigator.mediaDevices?.getUserMedia)
-      throw new Error('Cần camera và kết nối HTTPS hoặc localhost.');
-    const camera = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 } },
-      audio: false,
-    });
-    if (!alive.current) {
-      camera.getTracks().forEach((t) => t.stop());
-      return;
-    }
-    stream.current = camera;
     const result = await api<Challenge>('challenge', {});
     if (!alive.current) return;
     show(result);
   }
-  async function capture() {
-    const el = video.current;
-    if (!challenge || !el?.videoWidth) throw new Error('Camera chưa sẵn sàng. Hãy thử lại.');
-    const canvas = document.createElement('canvas');
-    const scale = Math.min(1, 480 / Math.max(el.videoWidth, el.videoHeight));
-    canvas.width = Math.round(el.videoWidth * scale);
-    canvas.height = Math.round(el.videoHeight * scale);
-    canvas.getContext('2d')!.drawImage(el, 0, 0, canvas.width, canvas.height);
-    frames.current.push(canvas.toDataURL('image/jpeg', 0.82));
-    if (step < 2) {
-      setStep(step + 1);
-      return;
-    }
-    const images = frames.current;
+  async function capture(images: string[]) {
+    if (!challenge) return;
     close();
     const point = await position();
     if (!alive.current) return;
@@ -189,12 +147,6 @@ export function OnlinePanel({ id }: { id: string }) {
   }
   const blocked = view?.status === 'REVIEW' || view?.status === 'LOCKED';
   const active = session && view && !blocked && view.status !== 'OFFLINE';
-  const prompt =
-    step === 0
-      ? 'Nhìn thẳng vào camera'
-      : (step === 1) === (challenge?.first === 'left')
-        ? 'Quay nhẹ sang trái'
-        : 'Quay nhẹ sang phải';
   return (
     <section className="mb-5 rounded-xl border border-hairline bg-page p-4 text-sm text-ink">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -284,32 +236,11 @@ export function OnlinePanel({ id }: { id: string }) {
         </div>
       </div>
       {challenge && (
-        <div className="mx-auto mt-4 max-w-sm space-y-3 text-center">
-          <video
-            className="max-h-64 w-full -scale-x-100 rounded-xl bg-black object-contain"
-            ref={(el) => {
-              video.current = el;
-              if (el && el.srcObject !== stream.current) el.srcObject = stream.current;
-            }}
-            autoPlay
-            muted
-            playsInline
-          />
-          <p className="font-medium">
-            {step + 1}/3 · {prompt}
-          </p>
-          <p className="text-xs text-ink-secondary">
-            Ảnh được gửi để đối chiếu eKYC. Khi Online, vị trí được cập nhật mỗi 15 giây.
-          </p>
-          <div className="flex justify-center gap-3">
-            <button className={secondary} onClick={close}>
-              Hủy
-            </button>
-            <button className={action} disabled={busy} onClick={() => void run(capture)}>
-              {step === 2 ? 'Chụp và xác minh' : 'Chụp'}
-            </button>
-          </div>
-        </div>
+        <FaceScan
+          scan={challenge}
+          onDone={(images) => void run(() => capture(images))}
+          onCancel={close}
+        />
       )}
       {error && (
         <p role="alert" className="mt-2 text-status-err">

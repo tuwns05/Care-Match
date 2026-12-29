@@ -50,6 +50,19 @@ export class ScheduledBoardService {
   ) {}
   async rules(admin?: string, settings?: BookingRules) {
     if (admin && settings) {
+      const fees = settings.surcharges ?? [];
+      if (
+        new Set(fees.map((f) => f.kind)).size !== fees.length ||
+        fees.some(
+          (f) =>
+            (f.percent && f.value > 100) || (f.enabled && f.kind === 'NIGHT' && f.from === f.until),
+        )
+      )
+        throw new AppException(
+          400,
+          'INVALID_SURCHARGE',
+          'Kiểm tra loại phụ phí, giờ đêm và tỷ lệ tối đa 100%',
+        );
       const ids = settings.hourLimits.map((l) => l.serviceId + '-' + l.minDuration);
       if (new Set(ids).size !== ids.length)
         throw new AppException(400, 'LIMIT_DUPLICATE', 'Trùng dịch vụ và thời lượng');

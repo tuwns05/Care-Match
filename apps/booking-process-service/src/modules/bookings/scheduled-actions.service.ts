@@ -1,3 +1,4 @@
+import { attendanceRules } from './attendance.policy';
 import { Injectable, Logger } from '@nestjs/common';
 import { IsDateString, IsIn, IsInt, IsOptional, Min } from 'class-validator';
 import { DataSource, EntityManager } from 'typeorm';
@@ -141,8 +142,8 @@ export class ScheduledActionsService {
     // interrupted after the cancellation committed but before the retry was queued.
     const pending: { id: string }[] = await this.db.query(`SELECT b.id FROM bookings b
       JOIN bookings root ON root.id=COALESCE(b.series_id,b.id)
-      WHERE b.status='CANCELLED' AND b.payment_status='HELD' AND b.payment_provider='WALLET'
-      AND root.dispatch->'scheduled' IS NOT NULL AND b.updated_at<now()-interval '5 minutes'
+      WHERE b.payment_status='HELD' AND ((b.status='CANCELLED' AND b.payment_provider='WALLET' AND root.dispatch->'scheduled' IS NOT NULL)
+ OR (b.status IN ('CANCELLED','NO_CAREGIVER_AVAILABLE') AND b.billing IS NOT NULL)) AND b.updated_at<now()-interval '5 minutes'
       ORDER BY b.updated_at LIMIT 100`);
     for (const row of pending) await this.retries.scheduleReleaseRetry(row.id);
   }
@@ -154,7 +155,12 @@ export class ScheduledActionsService {
       WHERE caregiver_id=$1 AND reason='MISSED_RECONFIRM' AND waived_by IS NULL AND at>now()-interval '30 days'`,
       [cg],
     );
-    const points = Math.min(100, Number(previous.count) * (await getRules(m)).penaltyPoints);
+    const rules = await attendanceRules(m);
+    const points = rules.enabled
+      ? Number(previous.count) > 0
+        ? rules.missed
+        : 0
+      : Math.min(100, Number(previous.count) * (await getRules(m)).penaltyPoints);
     await m.query(
       `INSERT INTO booking_incidents(booking_id,caregiver_id,points,reason)
       VALUES($1,$2,$3,'MISSED_RECONFIRM') ON CONFLICT DO NOTHING`,
@@ -176,6 +182,10 @@ export class ScheduledActionsService {
     const x = b.dispatch!;
     reopen(b, { ...x, excluded: [...x.excluded, cg], replacing: true }, now);
     b.caregiverId = b.scheduleId = null;
+    if (b.billing) {
+      delete b.billing.movedAt;
+      delete b.billing.departureMeters;
+    }
     b.attendance = b.shift = null;
     await m.insert(History, {
       bookingId: b.id,
@@ -285,6 +295,10 @@ export class ScheduledActionsService {
               b.startTime = startTime;
               b.endTime = endTime;
               b.scheduleId = scheduleId;
+              if (b.billing) {
+                delete b.billing.movedAt;
+                delete b.billing.departureMeters;
+              }
               b.attendance = null;
               x.instant = {
                 phase: 'search',
@@ -349,6 +363,7 @@ export class ScheduledActionsService {
             r.cancelledBy = userId;
             r.voucherReserved = false;
             r.status = S.CANCELLED;
+            if (r.billing) r.billing.stage = 'CLOSED';
             r.currentInvitedCaregiverId = null;
           }
           x.open = false;

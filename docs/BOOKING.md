@@ -1,25 +1,29 @@
 # Care-Match | Đặc tả đặt lịch chăm sóc
 
-## Booking V2 áp dụng cho đơn mới bằng ví và tiền mặt
+## Booking V2 áp dụng cho đơn mới bằng ví, chuyển khoản payOS và tiền mặt
+
+**Thanh toán đợt 12.** Đặt ngay tiền mặt không cần cọc. Đặt ngay bằng ví hoặc payOS phải giữ hoặc thu đủ trước khi tìm người. Đặt trước cọc 10% giá gốc qua ví hoặc payOS cho toàn chuỗi, mặc định trong 15 phút. Phần còn lại thanh toán khi nhân viên đến hoặc thu tiền mặt sau ca. Khi muốn chuyển đơn đặt ngay chưa có người sang đặt trước, khách xác nhận hủy miễn phí và tạo đơn mới để xem lại giá và cọc.
+
+**Hủy đơn đặt trước.** Chưa có nhân viên hoặc còn từ 5 giờ trở lên thì hoàn cọc. Dưới 5 giờ giữ một nửa cọc, nếu có GPS hợp lệ và nhân viên không trễ thì giữ toàn bộ và chia đôi.
 
 Khách chọn giờ trong 60 phút tới, kể cả đúng phút 60, dùng [đặt ngay](BOOKING-NOW.md). Xa hơn, nhân viên vào **Đơn đặt trước** tại `/caregiver/scheduled`. Không cần phiên Online hoặc khai lịch rảnh để nhận từ bảng. Bảng xét hồ sơ, địa chỉ khai báo, chứng chỉ, bán kính, lịch đã nhận và giới hạn giờ. Người nhận hợp lệ đầu tiên được giao ca. Khi xuất phát vẫn cần phiên Online và GPS.
 
-Trước khi nhận, chỉ hiển thị khu vực, thu nhập dự kiến 85% giá gốc và các thông tin chăm sóc có thể trích an toàn. Ghi chú tự do chỉ được chuyển thành nhãn trong danh sách cho phép. Khoảng cách trên bảng dựa trên địa chỉ hồ sơ. Thời gian giữa hai ca gồm thời gian di chuyển ước tính và 30 phút dự phòng.
+Trước khi nhận, chỉ hiển thị khu vực, thu nhập dự kiến 85% giá trước giảm gồm phụ phí được áp dụng và các thông tin chăm sóc có thể trích an toàn. Ghi chú tự do chỉ được chuyển thành nhãn trong danh sách cho phép. Khoảng cách trên bảng dựa trên địa chỉ hồ sơ. Thời gian giữa hai ca gồm thời gian di chuyển ước tính và 30 phút dự phòng.
 
 - Sau 24 giờ chưa có người, khách được báo để chờ tiếp, đổi lịch hoặc hủy. Chuỗi chỉ tách nếu khách đồng ý. Khi còn 60 phút mà chưa ai nhận trọn chuỗi, chỉ đề nghị đặt lại hoặc hủy toàn bộ. Ví dụ chuỗi 12 ca phải thay đổi cả 12 hoặc giữ nguyên cả 12.
 - Yêu cầu đích danh hiển thị riêng. Nếu hết hạn hoặc bị từ chối, chỉ mở bảng cho người khác khi khách cho phép.
 - Khi đã giao ca, nhắc trước 24 giờ và yêu cầu xác nhận trước 3 giờ. Nhận trong 3 giờ cuối tính là xác nhận. Quá hạn còn 60 phút thì thu hồi ca chưa xác nhận và tìm thay. Lần đầu cảnh báo, lần sau xét lịch sử 30 ngày. Điểm trừ mặc định bằng 0.
 - Đổi giờ của ca đã nhận cần nhân viên đồng ý. Giữ lịch cũ nếu từ chối, quá hạn hoặc xung đột. Hiện giữ nguyên dịch vụ, thời lượng và giá. Đổi dịch vụ hoặc thời lượng kèm báo giá mới chưa thuộc chức năng này.
 
-Xem [thiết kế, kiểm thử và điều kiện triển khai](BOOKING-PLAN.md#booking-v2). Khi có khác biệt về phân đơn, phần dưới mô tả luồng cũ cho đơn đã tồn tại và trường hợp tắt V2.
+Khi có khác biệt về phân đơn, phần dưới mô tả luồng cũ cho đơn đã tồn tại và trường hợp tắt V2.
 
 ## Luồng cũ
 
-Tài liệu này mô tả luồng đặt trước theo câu 1–56. [Đặt ngay và phiên làm việc](BOOKING-NOW.md) ghi các quyết định câu 57–75, gồm ngoại lệ về giờ bắt đầu, phân công và phí hủy. Xem [kế hoạch triển khai và kiểm thử](BOOKING-PLAN.md) để phân biệt với chức năng đang chạy.
+Tài liệu này mô tả luồng đặt trước theo câu 1–56. [Đặt ngay và phiên làm việc](BOOKING-NOW.md) ghi các quyết định câu 57–75, gồm ngoại lệ về giờ bắt đầu, phân công và phí hủy.
 
 **Quy tắc cốt lõi** — Mỗi ca có tối đa một nhân viên. Đơn định kỳ cần một người nhận trọn chuỗi. Hoàn thành ca ghi nhận thu nhập ngay, nhưng phần thu nhập qua ví chỉ được rút sau 48 giờ nếu không có khiếu nại.
 
-Nếu giao dịch đã được Payment ghi nhận nhưng trạng thái ca chưa cập nhật, Booking tự đối soát theo mã ca. Chỉ khôi phục khi thông tin hai bên khớp và đã đủ điều kiện báo cáo. Xem [cơ chế đối soát và các kịch bản đã kiểm thử](BOOKING-PLAN.md#cơ-chế-đối-soát).
+Nếu giao dịch đã được Payment ghi nhận nhưng trạng thái ca chưa cập nhật, Booking tự đối soát theo mã ca. Chỉ khôi phục khi thông tin hai bên khớp và đã đủ điều kiện báo cáo.
 
 ## 1. Từ yêu cầu đến xác nhận (câu 1–16, 46–52)
 
@@ -96,7 +100,6 @@ Trong 30 ngày gần nhất, vi phạm lần 1–2 nhận cảnh báo, lần 3/4
 | Check-out sớm | Cần khách xác nhận trước khi hoàn thành, tính theo thời gian thực tế. |
 | Check-out đúng giờ | Đủ hồ sơ thì hoàn thành và ghi nhận thu nhập ngay, không chờ khách duyệt. |
 
-Chi tiết về mẫu lưu khi check-in, xử lý GPS lỗi, thời điểm khách duyệt và các ngoại lệ nằm trong [đợt 6 của kế hoạch triển khai](BOOKING-PLAN.md#đợt-6--hồ-sơ-và-kết-thúc-ca).
 
 ## 5. Giá, voucher, công nợ và rút tiền (câu 2, 35–45, 55–56)
 
@@ -111,7 +114,7 @@ Ví dụ với G = 500.000đ, nhân viên hưởng 425.000đ. Không có voucher
 
 - **Công nợ nhân viên** tối đa 200.000đ. Xét nợ hiện tại và phí dự kiến chưa được bảo đảm của mọi ca tiền mặt đã nhận, kể cả ca mới. Nếu vượt ngưỡng thì bỏ qua khi tự động, từ chối khi thủ công, thông báo số tiền cần nạp. Vẫn nhận đơn ví. Cho phép nạp tiền hoặc bù trừ thu nhập qua ví. Không rút khi còn nợ. Tách khoản phải thu khỏi số dư ví không âm.
 - **Voucher** giữ nguyên mức giảm đã áp dụng khi ca ngắn lại, tối thiểu khách trả 0đ. Bỏ phần giảm dư. Hủy miễn phí hoặc lỗi nhân viên/hệ thống thì trả lượt dùng nếu mã còn hạn. Không hoàn khi hủy có phí, không gia hạn hay cấp lại mã hết hạn.
-- **Quyết định hoàn tiền** do Admin ghi căn cứ và số tiền hoàn vào ví khách. Xem [quy ước phân bổ và ví dụ cần xác nhận trước khi vận hành](BOOKING-PLAN.md#quy-ước-hoàn-tiền-cần-xác-nhận-trước-khi-vận-hành). Khoản còn lại sau quyết định vẫn phải chờ đủ 48 giờ từ quyết toán ban đầu.
+- **Quyết định hoàn tiền** do Admin ghi căn cứ và số tiền hoàn vào ví khách. Khoản còn lại sau quyết định vẫn phải chờ đủ 48 giờ từ quyết toán ban đầu.
 - **Khiếu nại và rút tiền** tính từ thời điểm hoàn thành của từng ca. Ghi nhận thu nhập ngay nhưng chưa cho rút. Trong 48 giờ khách có thể gửi lý do và bằng chứng. Hết 48 giờ, mở số tiền đủ điều kiện nếu không có khiếu nại. Khi có khiếu nại, chỉ giữ phần của ca đó để Admin đối chiếu hồ sơ, sự kiện và giờ làm. Tiền mặt nhân viên đã nhận trực tiếp không nằm trong khoản giữ của hệ thống.
 
 ## 6. Nguồn tham khảo nghiệp vụ

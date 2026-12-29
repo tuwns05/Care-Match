@@ -19,7 +19,7 @@ import { InternalKeyGuard, InternalRoute } from '@app/common';
 import { EkycService } from './ekyc.service';
 
 class SessionFrames {
-  @IsIn(['left', 'right']) first: 'left' | 'right';
+  @IsIn(['passive', 'left', 'right']) first: 'passive' | 'left' | 'right';
   @IsArray()
   @ArrayMinSize(3)
   @ArrayMaxSize(3)
@@ -48,7 +48,7 @@ export class EkycInternalController {
       where: { userId, status: EkycStatus.VERIFIED },
       select: { selfieImage: true },
     });
-    if (!record) return { result: 'unverified' };
+    if (!record?.selfieImage) return { result: 'unverified' };
     try {
       return { result: await this.faces.verifySession(record.selfieImage, dto.frames, dto.first) };
     } catch {

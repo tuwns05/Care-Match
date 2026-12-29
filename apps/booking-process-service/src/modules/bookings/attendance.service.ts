@@ -9,7 +9,14 @@ import { CatalogClient } from '../../clients/catalog.client';
 import { BookingEntity as Booking } from './entities/booking.entity';
 import { BookingStatusHistoryEntity as History } from './entities/booking-status-history.entity';
 import { deadline, minute } from './dispatch.policy';
-import { lateStep, penalty, reputation, Incident } from './attendance.policy';
+import {
+  lateStep,
+  penalty,
+  reputation,
+  Incident,
+  attendanceRules,
+  cancellation,
+} from './attendance.policy';
 
 const invalid = () =>
   new AppException(409, 'ATTENDANCE_CONFLICT', 'Ca không còn ở trạng thái cho phép thao tác');
@@ -40,7 +47,7 @@ export class AttendanceService {
       "SELECT at,points FROM booking_incidents WHERE caregiver_id=$1 AND waived_by IS NULL AND NOT (reason='MISSED_RECONFIRM' AND points=0) ORDER BY at",
       [id],
     );
-    const r = reputation(events, Date.now());
+    const r = reputation(events, Date.now(), await attendanceRules(m));
     await m.query(
       `INSERT INTO dispatch_preferences(caregiver_id,reputation,locked_until) VALUES($1,$2,$3)
  ON CONFLICT(caregiver_id) DO UPDATE SET reputation=excluded.reputation,locked_until=excluded.locked_until`,
@@ -56,8 +63,8 @@ export class AttendanceService {
   waive(admin: string, id: string, cg: string) {
     return this.db.transaction(async (m) => {
       await m.query(
-        'UPDATE booking_incidents SET waived_by=$1 WHERE booking_id=$2 AND caregiver_id=$3 AND points>0 AND waived_by IS NULL',
-        [admin, id, cg],
+        'UPDATE booking_incidents SET waived_by=$1,decision=$4 WHERE booking_id=$2 AND caregiver_id=$3 AND points>0 AND waived_by IS NULL AND decision IS NULL',
+        [admin, id, cg, { admin, at: new Date(), approve: true, reason: 'Miễn trừ trực tiếp' }],
       );
       return this.recompute(m, cg);
     });
@@ -66,7 +73,7 @@ export class AttendanceService {
   async sweep() {
     const now = Date.now();
     const rows = await this.db
-      .query(`SELECT id FROM bookings WHERE requires_arrival AND gross_amount IS NOT NULL AND payment_provider IN ('CASH','WALLET') AND status='CONFIRMED'
+      .query(`SELECT id FROM bookings WHERE requires_arrival AND gross_amount IS NOT NULL AND (payment_provider IN ('CASH','WALLET') OR billing IS NOT NULL) AND status='CONFIRMED'
  AND (shift->>'gps' IS DISTINCT FROM 'pending' OR end_time<=now()) AND start_time<=now()+interval '30 minutes' AND (end_time<=now() OR NOT COALESCE((attendance->>'wait')::boolean,false))
  AND (CASE WHEN end_time<=now() OR start_time<=now()-interval '30 minutes' THEN true
  WHEN start_time<=now()-interval '15 minutes' THEN attendance->>'asked' IS NULL
@@ -80,17 +87,32 @@ export class AttendanceService {
         this.log.warn('Attendance retry ' + row.id + ' ' + (e as Error).message);
       }
     }
-    const completions = await this.db
-      .query(`SELECT b.id,b.caregiver_id,b.checked_out_at FROM bookings b
- WHERE b.requires_arrival AND b.gross_amount IS NOT NULL AND b.payment_provider IN ('CASH','WALLET') AND b.status='COMPLETED' AND b.caregiver_id IS NOT NULL AND b.checked_out_at IS NOT NULL
- AND NOT EXISTS(SELECT 1 FROM booking_incidents i WHERE i.booking_id=b.id AND i.caregiver_id=b.caregiver_id) LIMIT 100`);
-    for (const c of completions)
+    const rules = await attendanceRules(this.db.manager);
+    const events = await this.db.query(
+      `SELECT b.id,b.caregiver_id,b.checked_out_at,b.arrived_at,
+       ($1 AND b.arrived_at >= b.start_time + interval '15 minutes') AS late
+       FROM bookings b WHERE b.requires_arrival AND b.gross_amount IS NOT NULL
+       AND (b.payment_provider IN ('CASH','WALLET') OR b.billing IS NOT NULL) AND b.caregiver_id IS NOT NULL
+       AND ((b.status='COMPLETED' AND b.checked_out_at IS NOT NULL)
+         OR ($1 AND b.status IN ('ARRIVED','IN_PROGRESS') AND b.arrived_at >= b.start_time + interval '15 minutes'))
+       AND NOT EXISTS(SELECT 1 FROM booking_incidents i WHERE i.booking_id=b.id AND i.caregiver_id=b.caregiver_id)
+       LIMIT 100`,
+      [rules.enabled],
+    );
+    for (const c of events)
       await this.db.transaction(async (m) => {
-        await m.query(
-          "INSERT INTO booking_incidents(booking_id,caregiver_id,at,points,reason) VALUES($1,$2,$3,0,'Hoàn thành') ON CONFLICT DO NOTHING",
-          [c.id, c.caregiver_id, c.checked_out_at],
+        const logged = await m.query(
+          `INSERT INTO booking_incidents(booking_id,caregiver_id,at,points,reason)
+          VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING booking_id`,
+          [
+            c.id,
+            c.caregiver_id,
+            c.late ? c.arrived_at : c.checked_out_at,
+            c.late ? rules.late : 0,
+            c.late ? 'LATE' : 'Hoàn thành',
+          ],
         );
-        await this.recompute(m, c.caregiver_id);
+        if (logged.length) await this.recompute(m, c.caregiver_id);
       });
     if (Math.floor(now / minute) % 60 === 0) {
       const ids = await this.db.query(
@@ -112,7 +134,9 @@ export class AttendanceService {
       if (
         !b ||
         !b.grossAmount ||
-        !['CASH', 'WALLET'].includes(b.paymentProvider) ||
+        (!b.billing && !['CASH', 'WALLET'].includes(b.paymentProvider)) ||
+        b.attendance?.evidencePending ||
+        (b.billing && action === 'absent' && b.paymentProvider === 'CASH') ||
         !b.requiresArrival ||
         !b.caregiverId ||
         ![S.CONFIRMED, S.ARRIVED].includes(b.status)
@@ -175,19 +199,28 @@ export class AttendanceService {
             ? 'CAREGIVER_NO_SHOW'
             : note || 'Hủy lịch';
       if (noShow || action === 'withdraw') {
-        const points = penalty(-delta, noShow || (delta >= 30 * minute && !arrived));
+        const rules = await attendanceRules(m);
+        const skipped = noShow || (delta >= 30 * minute && !arrived);
+        const points = rules.enabled
+          ? skipped
+            ? rules.noShow
+            : delta > -5 * 60 * minute
+              ? rules.cancel
+              : 0
+          : penalty(-delta, skipped);
         if (points) {
-          await m.query(
-            'INSERT INTO booking_incidents(booking_id,caregiver_id,points,reason) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
-            [b.id, cg, points, reason],
+          const recorded = await m.query(
+            'INSERT INTO booking_incidents(booking_id,caregiver_id,points,reason) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING booking_id',
+            [b.id, cg, points, skipped ? 'CAREGIVER_NO_SHOW' : 'CAREGIVER_CANCEL'],
           );
           const r = await this.recompute(m, cg);
-          await this.notify(
-            cg,
-            b,
-            `Trừ ${points} điểm uy tín. Còn ${r.score}/100.` +
-              (r.locked ? ' Tạm ngưng nhận tự động đến ' + r.locked.toISOString() : ''),
-          );
+          if (recorded.length)
+            await this.notify(
+              cg,
+              b,
+              `Trừ ${points} điểm uy tín. Còn ${r.score}/100.` +
+                (r.locked ? ' Tạm ngưng nhận tự động đến ' + r.locked.toISOString() : ''),
+            );
         }
       }
       const old = b.status;
@@ -224,6 +257,13 @@ export class AttendanceService {
         b.caregiverId = null;
         b.scheduleId = null;
         b.arrivedAt = null;
+        if (b.billing) {
+          delete b.billing.reportedAt;
+          delete b.billing.payUrl;
+          delete b.billing.expiresAt;
+          delete b.billing.movedAt;
+          delete b.billing.departureMeters;
+        }
         b.shift = null;
         b.attendance = null;
         b.status = S.SEARCHING_CAREGIVER;
@@ -240,7 +280,23 @@ export class AttendanceService {
             arrived &&
             b.arrivedAt &&
             +b.arrivedAt <= +b.startTime);
-        if (charge) {
+        if (b.billing) {
+          const { retained, compensation } =
+            action === 'cancel' && !noShow && b.billing.scheduled
+              ? cancellation(
+                  b.billing.deposit,
+                  +b.startTime,
+                  now,
+                  b.billing.movedAt,
+                  b.arrivedAt ? (b.attendance?.arrivalGps ? +b.arrivedAt : Infinity) : undefined,
+                )
+              : { retained: 0, compensation: 0 };
+          await this.payment.cancelV2(b, retained, compensation, reason);
+          b.billing.stage = 'CLOSED';
+          b.voucherReserved = false;
+          b.cancellationFee = String(retained);
+          b.paymentStatus = retained ? 'PAID' : 'RELEASED';
+        } else if (charge) {
           const bill = await this.payment.close(b, 'fee');
           b.cancellationFee = String(bill.amount);
           b.paymentStatus = bill.due ? 'UNPAID' : 'PAID';

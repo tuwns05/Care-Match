@@ -1,3 +1,4 @@
+import { BookingFunds } from '../BookingFunds';
 import { ClaimReview } from '../Claims';
 import { RefreshCcw, WalletCards } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -66,6 +67,7 @@ export function AdminWalletPage() {
         </p>
       </div>
 
+      <BookingFunds admin reload={loadWallet} />
       <ClaimReview reload={loadWallet} />
       {error && (
         <div className="rounded-[12px] border border-status-err/25 bg-status-err/5 px-4 py-3 text-[14px] text-status-err">

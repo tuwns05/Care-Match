@@ -238,6 +238,10 @@ export function CaregiverProfilePage() {
     setMessage(null);
     setError(null);
 
+    if (!point.lat || !point.lon || !baseAddress.trim()) {
+      setError('Chọn địa chỉ và vị trí hoạt động');
+      return;
+    }
     if (!skillsDescription.trim()) {
       setError('Vui lòng mô tả kinh nghiệm chăm sóc của bạn');
       return;
@@ -746,16 +750,12 @@ export function CaregiverProfilePage() {
 
         <div className="flex flex-col gap-4 border-t border-hairline pt-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex-1 space-y-3">
-            <label className="block text-[13px] font-medium text-ink">
-              Địa chỉ hoạt động
-              <input
-                className="mt-1 h-10 w-full rounded-[9px] border border-hairline-strong bg-surface px-3"
-                required
-                value={baseAddress}
-                onChange={(e) => setBaseAddress(e.target.value)}
-              />
-            </label>
-            <LocationFields value={point} onChange={setPoint} />
+            <LocationFields
+              value={point}
+              onChange={setPoint}
+              address={baseAddress}
+              setAddress={setBaseAddress}
+            />
           </div>
           <button
             type="submit"

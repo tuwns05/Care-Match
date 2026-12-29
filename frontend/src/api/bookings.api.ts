@@ -18,7 +18,33 @@ export interface ReportField {
   type: 'text' | 'number';
   required: boolean;
 }
+export type Provider = 'CASH' | 'WALLET' | 'PAYOS';
+export interface Price {
+  base: number;
+  fees: { label: string; amount: number }[];
+  total: number;
+  deposit: number;
+}
+export interface Quote {
+  total: number;
+  deposit: number;
+  initial: number;
+  remaining: number;
+  scheduled: boolean;
+  items: Price[];
+}
+export interface Surcharge {
+  kind: 'INSTANT' | 'NIGHT' | 'WEEKEND' | 'HOLIDAY';
+  enabled: boolean;
+  percent: boolean;
+  value: number;
+  from: number;
+  until: number;
+  dates: string[];
+}
 export interface BookingRules {
+  depositMinutes: number;
+  surcharges: Surcharge[];
   enabled: boolean;
   days: number;
   weeks: number;
@@ -53,8 +79,20 @@ export type ScheduledAction =
   'confirm' | 'split' | 'move' | 'approve' | 'reject' | 'wait' | 'cancel' | 'replace';
 
 export interface Booking {
+  billing?: Omit<Price, 'total'> & {
+    scheduled: boolean;
+    remaining: number;
+    initial: number;
+    stage: 'PENDING' | 'DEPOSIT' | 'READY' | 'CLOSED';
+    expiresAt?: number;
+    payUrl?: string;
+    reportedAt?: number;
+    depositProvider?: 'WALLET' | 'PAYOS';
+    groupId: string;
+    debtConsent: boolean;
+  };
   shift?: { fields?: ReportField[]; report?: boolean; early?: string; gps?: string };
-  attendance?: { wait?: boolean; asked?: boolean };
+  attendance?: { evidencePending?: boolean; wait?: boolean; asked?: boolean };
   asap?: boolean;
   dispatch?: {
     scheduled?: {
@@ -99,6 +137,8 @@ export interface Booking {
   startTime: string;
   endTime: string;
   serviceAddress: string;
+  serviceLat?: number | null;
+  serviceLon?: number | null;
   totalAmount: string | number;
   paymentProvider?: 'WALLET' | 'CASH' | 'PAYOS' | 'MOCK';
   paymentStatus?: string;
@@ -147,7 +187,12 @@ export interface CreateBookingInput {
   serviceLon: number;
   promotionCode?: string;
   totalAmount: number;
-  paymentProvider: 'WALLET' | 'CASH';
+  paymentProvider: Provider;
+  depositProvider?: Exclude<Provider, 'CASH'>;
+  debtConsent?: boolean;
+  quoteTotal?: number;
+  quoteInitial?: number;
+  quoteScheduled?: boolean;
 }
 
 export type Preferences = {
@@ -219,6 +264,10 @@ export const bookingsApi = {
   savePreferences: (body: Preferences) =>
     apiRequest<PreferencesResponse>('/bookings/preferences', { method: 'POST', body }),
 
+  quote: (body: CreateBookingInput) =>
+    apiRequest<Quote>('/bookings/quote', { method: 'POST', body }),
+  billing: (id: string, action: 'refresh' | 'cash' | 'balance' | 'cancel' | 'report') =>
+    apiRequest<Booking>('/bookings/' + id + '/billing', { method: 'POST', body: { action } }),
   create: (body: CreateBookingInput) =>
     apiRequest<{ id: string; status: string } & Record<string, unknown>>('/bookings', {
       method: 'POST',

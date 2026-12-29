@@ -130,7 +130,12 @@ export class WorkSessionService implements OnModuleInit, OnModuleDestroy {
       if (['LOCKED', 'REVIEW'].includes(state(r)))
         throw conflict('Tạm khóa xác minh. Vui lòng kiểm tra trạng thái.');
       const challenge = randomUUID(),
-        first = randomInt(2) ? 'left' : 'right';
+        first =
+          r.first_turn && r.first_turn !== 'passive'
+            ? randomInt(2)
+              ? 'left'
+              : 'right'
+            : 'passive';
       await m.query(
         'UPDATE work_sessions SET challenge=$2,first_turn=$3,issued_at=clock_timestamp() WHERE caregiver_id=$1',
         [id, challenge, first],
@@ -169,6 +174,13 @@ export class WorkSessionService implements OnModuleInit, OnModuleDestroy {
           retries: 0,
         })
         .catch(() => ({ result: 'retry' }));
+      if (check.result === 'step-up' || check.result === 'mismatch') {
+        await m.query("UPDATE work_sessions SET first_turn='advanced' WHERE caregiver_id=$1", [id]);
+        if (check.result === 'step-up')
+          return { error: 'Cần xác minh nâng cao. Quét lại và làm theo hướng dẫn.' };
+      }
+      if (check.result === 'unavailable')
+        return { error: 'Dịch vụ kiểm tra người thật tạm gián đoạn. Vui lòng thử lại.' };
       if (check.result === 'mismatch') {
         const failures = r.failures + 1;
         await m.query(
@@ -188,8 +200,8 @@ export class WorkSessionService implements OnModuleInit, OnModuleDestroy {
         return {
           error:
             check.result === 'unverified'
-              ? 'Cần hoàn tất eKYC trước khi Online.'
-              : 'Chưa thấy rõ đúng động tác. Hãy thử lại ở nơi đủ sáng.',
+              ? 'Cần ảnh chân dung eKYC hợp lệ trước khi Online. Tài khoản demo không có ảnh đối chiếu.'
+              : 'Chưa xác minh được khuôn mặt. Hãy thử lại ở nơi đủ sáng.',
         };
       if (
         (await this.profile.workStatus(id).catch(() => null))?.status !== CaregiverStatus.APPROVED
@@ -197,7 +209,7 @@ export class WorkSessionService implements OnModuleInit, OnModuleDestroy {
         return { error: 'Chưa xác nhận được trạng thái phê duyệt hồ sơ.' };
       const session = randomUUID();
       await m.query(
-        `UPDATE work_sessions SET session_id=$2,lat=$3,lon=$4,verified_at=clock_timestamp(),last_seen=clock_timestamp(),paused_at=NULL,missed=0,failures=0,locked_until=NULL WHERE caregiver_id=$1`,
+        `UPDATE work_sessions SET first_turn=NULL,session_id=$2,lat=$3,lon=$4,verified_at=clock_timestamp(),last_seen=clock_timestamp(),paused_at=NULL,missed=0,failures=0,locked_until=NULL WHERE caregiver_id=$1`,
         [id, session, dto.lat, dto.lon],
       );
       return { session };

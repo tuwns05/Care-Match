@@ -1,4 +1,4 @@
-// Run only on the dedicated disposable Docker stack described in docs/BOOKING-PLAN.md.
+// Run only on the dedicated disposable Docker stack created by scripts/test-booking-docker.cjs.
 const assert = require('node:assert/strict');
 const { randomUUID: uuid } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
@@ -111,6 +111,25 @@ async function main() {
     serviceLon: 106.7,
     paymentProvider: 'WALLET',
   };
+  // Exercise the new collection path before the existing legacy regression scenarios.
+  const rules = await call(customer, 'bookings/rules');
+  assert.equal(rules.enabled, true);
+  const recurring = { ...input, weeks: 2, paymentProvider: 'CASH', depositProvider: 'WALLET' };
+  const quote = await call(customer, 'bookings/quote', recurring);
+  assert.equal(quote.initial, 48000);
+  const prepaid = await call(customer, 'bookings', {
+    ...recurring,
+    quoteTotal: quote.total,
+    quoteInitial: quote.initial,
+    quoteScheduled: true,
+  });
+  assert.equal(prepaid.status, 'SEARCHING_CAREGIVER');
+  assert.equal(prepaid.billing.stage, 'DEPOSIT');
+  assert.equal(Number((await call(customer, 'wallet/me')).wallet.heldBalance), 48000);
+  await call(customer, 'bookings/' + prepaid.id + '/cancel', { reason: 'Test series refund' });
+  assert.equal(Number((await call(customer, 'wallet/me')).wallet.balance), 500000);
+  console.log('PASS V2 series deposit, allocation and full release');
+  await call(admin, 'bookings/rules', { ...rules, enabled: false });
   const order = await call(customer, 'bookings', input);
   assert.equal(order.status, 'WAITING_CAREGIVER');
   const path = 'bookings/' + order.id;

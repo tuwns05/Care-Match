@@ -1,3 +1,5 @@
+import { BillingAction } from './dto/bookings.dto';
+import { BillingService } from './billing.service';
 import { ScheduledBoardService } from './scheduled-board.service';
 import { ScheduledActionsService, ScheduledAction } from './scheduled-actions.service';
 import { BookingRules } from './scheduled.policy';
@@ -36,8 +38,8 @@ import {
 } from './dto/bookings.dto';
 
 // Dispatch contains other caregivers' IDs and internal ranking state.
-function publicResult(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(publicResult);
+function publicResult(value: unknown, customer = false): unknown {
+  if (Array.isArray(value)) return value.map((item) => publicResult(item, customer));
   if (!value || typeof value !== 'object' || value instanceof Date) return value;
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
@@ -46,7 +48,8 @@ function publicResult(value: unknown): unknown {
       out[key] = { fields, report, early, approved, gps };
       continue;
     }
-    if (key === 'candidateIds') continue;
+    if (!customer && ['payUrl', 'debtConsent'].includes(key)) continue;
+    if (['candidateIds', 'arrivalGps', 'departureMeters'].includes(key)) continue;
     if (key === 'dispatch' && item) {
       const { deadline, next, open, replacing } = item;
       const instant = item.instant;
@@ -73,12 +76,19 @@ function publicResult(value: unknown): unknown {
             }
           : undefined,
       };
-    } else out[key] = publicResult(item);
+    } else out[key] = publicResult(item, customer);
   }
   return out;
 }
 const bookingResponse: NestInterceptor = {
-  intercept: (_, next) => next.handle().pipe(map(publicResult)),
+  intercept: (ctx, next) =>
+    next
+      .handle()
+      .pipe(
+        map((item) =>
+          publicResult(item, ctx.switchToHttp().getRequest().user?.role === Role.CUSTOMER),
+        ),
+      ),
 };
 @UseInterceptors(bookingResponse)
 @ApiTags('Bookings')
@@ -86,6 +96,7 @@ const bookingResponse: NestInterceptor = {
 @Controller('bookings')
 export class BookingsController {
   constructor(
+    private billing: BillingService,
     private board: ScheduledBoardService,
     private scheduledActions: ScheduledActionsService,
     private journeys: JourneyService,
@@ -95,6 +106,25 @@ export class BookingsController {
     private readonly attendance: AttendanceService,
   ) {}
 
+  @Roles(Role.ADMIN)
+  @Get('billing-reports')
+  reports() {
+    return this.billing.reports();
+  }
+  @Roles(Role.CUSTOMER)
+  @Post('quote')
+  quote(@Body() dto: CreateBookingDto, @Headers('authorization') header: string) {
+    return this.bookingsService.quote(dto, header);
+  }
+  @Roles(Role.CUSTOMER, Role.CAREGIVER)
+  @Post(':id/billing')
+  bill(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser('sub') user: string,
+    @Body() dto: BillingAction,
+  ) {
+    return this.billing.act(id, user, dto.action);
+  }
   @Roles(Role.CUSTOMER, Role.CAREGIVER, Role.ADMIN)
   @Get('rules')
   rules() {

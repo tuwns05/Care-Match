@@ -1,3 +1,4 @@
+import { BillingService } from '../billing.service';
 import { ScheduledActionsService } from '../scheduled-actions.service';
 import { JourneyService } from '../journey.service';
 import { AttendanceService } from '../attendance.service';
@@ -25,6 +26,7 @@ export class BookingTimeoutsProcessor extends WorkerHost {
     private readonly scheduled: ScheduledActionsService,
     private readonly journeys: JourneyService,
     private readonly attendance: AttendanceService,
+    private billing: BillingService,
   ) {
     super();
   }
@@ -39,6 +41,7 @@ export class BookingTimeoutsProcessor extends WorkerHost {
         this.scheduled.sweep(),
         this.journeys.sweep(),
         this.attendance.sweep(),
+        this.billing.sweep(),
         this.dispatch.sweep(),
         this.bookingsService.reconcileCheckouts(),
       ];

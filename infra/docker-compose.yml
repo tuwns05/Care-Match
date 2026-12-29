@@ -343,6 +343,21 @@ services:
     networks:
       - care_internal_net
 
+  liveness:
+    profiles: ["full"]
+    build: ./liveness
+    ports:
+      - "127.0.0.1:18081:8081"
+    environment:
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
+    networks:
+      - care_internal_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://localhost:8081/health')"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+
   ekyc-service:
     profiles: ["full"]
     build:
@@ -351,6 +366,8 @@ services:
       target: dev
     container_name: care_platform_ekyc_service
     environment:
+      LIVENESS_URL: http://liveness:8081
+      REDIS_URL: redis://redis:6379
       EKYC_SERVICE_PORT: 3009
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
@@ -362,6 +379,10 @@ services:
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-dev_internal_api_key_change_in_prod}
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      liveness:
         condition: service_healthy
     networks:
       - care_internal_net

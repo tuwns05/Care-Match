@@ -1,3 +1,7 @@
+import { AddressesController } from './addresses.controller';
+import { BillingService } from './billing.service';
+import { EvidenceService } from './evidence.service';
+import { EvidenceController } from './evidence.controller';
 import { ScheduledBoardService } from './scheduled-board.service';
 import { ScheduledActionsService } from './scheduled-actions.service';
 import { JourneyService } from './journey.service';
@@ -33,8 +37,16 @@ import { BOOKING_TIMEOUTS_QUEUE, BookingTimeoutsService } from './timeouts/booki
     InternalHttpModule,
     MatchingModule,
   ],
-  controllers: [WorkSessionController, BookingsController, BookingsInternalController],
+  controllers: [
+    AddressesController,
+    EvidenceController,
+    WorkSessionController,
+    BookingsController,
+    BookingsInternalController,
+  ],
   providers: [
+    BillingService,
+    EvidenceService,
     ScheduledBoardService,
     ScheduledActionsService,
     JourneyService,

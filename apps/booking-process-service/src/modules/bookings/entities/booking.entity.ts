@@ -13,7 +13,11 @@ export class BookingEntity extends BaseEntity {
   dispatch: Dispatch | null;
 
   @Column({ type: 'jsonb', nullable: true })
+  billing: import('../billing.policy').Billing | null;
+  @Column({ type: 'jsonb', nullable: true })
   attendance: {
+    arrivalGps?: { lat: number; lng: number; distance: number };
+    evidencePending?: boolean;
     due?: boolean;
     reminded?: boolean;
     late?: boolean;

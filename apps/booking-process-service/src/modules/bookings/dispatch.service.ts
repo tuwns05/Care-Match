@@ -1,3 +1,4 @@
+import { Quote, snapshot } from './billing.policy';
 import {
   advance,
   fits,
@@ -141,8 +142,25 @@ export class DispatchService implements OnModuleInit {
     await this.requireFavorite(customer, id);
     return this.schedules.free(id);
   }
+  // A rollback cannot undo a remote refund. Commit closure first for V2.
+  private async releaseClosed(rows: Booking[]) {
+    for (const row of rows) {
+      try {
+        await this.payment.bookingFunds('release', row);
+        await this.db.manager.update(
+          Booking,
+          { id: row.id, paymentStatus: 'HELD' },
+          { paymentStatus: 'RELEASED' },
+        );
+        row.paymentStatus = 'RELEASED';
+      } catch {
+        this.logger.warn('Refund pending for ' + row.id);
+      }
+    }
+  }
   async cancelSeries(id: string, customerId: string, reason: string) {
-    return this.db.transaction(async (m) => {
+    const refunds: Booking[] = [];
+    const root = await this.db.transaction(async (m) => {
       const rows = await m.find(Booking, {
         where: { seriesId: id, customerId },
         order: { startTime: 'ASC' },
@@ -150,7 +168,9 @@ export class DispatchService implements OnModuleInit {
       });
       if (!rows.length || rows.some((r) => !searching.includes(r.status))) throw conflict();
       for (const r of rows) {
-        if (r.paymentStatus === 'HELD') {
+        if (r.billing) r.billing.stage = 'CLOSED';
+        if (r.billing && r.paymentStatus === 'HELD') refunds.push(r);
+        else if (r.paymentStatus === 'HELD') {
           await this.payment.bookingFunds('release', r);
           r.paymentStatus = 'RELEASED';
         }
@@ -170,6 +190,8 @@ export class DispatchService implements OnModuleInit {
       }
       return rows[0];
     });
+    await this.releaseClosed(refunds);
+    return root;
   }
   private async online(m: EntityManager, b: Booking, x: Dispatch, trips: Trips, only?: string) {
     type Online = WorkRow & {
@@ -378,6 +400,10 @@ ORDER BY (dispatch->>'next')::bigint LIMIT 100`,
       b.caregiverId = null;
       b.scheduleId = null;
       b.attendance = null;
+      if (b.billing) {
+        delete b.billing.departureMeters;
+        delete b.billing.movedAt;
+      }
       b.shift = null;
       b.status = S.SEARCHING_CAREGIVER;
       await m.insert(History, {
@@ -478,6 +504,7 @@ ORDER BY (dispatch->>'next')::bigint LIMIT 100`,
     now = Date.now(),
     rules?: BookingRules,
     patient?: { gender?: string; dateOfBirth?: string },
+    quote?: Quote,
   ) {
     if (dto.preferredId) await this.requireFavorite(booking.customerId, dto.preferredId);
     const times = weeklyStarts(+booking.startTime, dto.weeks ?? 1, dto.offsets ?? []);
@@ -525,14 +552,29 @@ ORDER BY (dispatch->>'next')::bigint LIMIT 100`,
     const children: Booking[] = [];
     try {
       await this.db.transaction(async (m) => {
-        const root = await m.findOne(Booking, {
-          where: { id: booking.id, status: S.SEARCHING_CAREGIVER },
-          lock: { mode: 'pessimistic_write' },
-        });
+        const root = quote
+          ? await m.save(Booking, booking)
+          : await m.findOne(Booking, {
+              where: { id: booking.id, status: S.SEARCHING_CAREGIVER },
+              lock: { mode: 'pessimistic_write' },
+            });
         if (!root) throw conflict();
         if (times.length > 1) root.seriesId = root.id;
         root.dispatch = state;
-        for (const time of times.slice(1)) {
+        const expiresAt = Math.min(
+          dto.asap ? Infinity : +booking.startTime,
+          now + (rules?.depositMinutes ?? 15) * minute,
+        );
+        if (quote) {
+          Object.assign(root, snapshot(quote, 0, root.id, dto, expiresAt));
+          await m.insert(History, {
+            bookingId: root.id,
+            fromStatus: null,
+            toStatus: root.status,
+            changedBy: root.customerId,
+          });
+        }
+        for (const [index, time] of times.slice(1).entries()) {
           const r = await m.save(
             Booking,
             m.create(Booking, {
@@ -553,10 +595,11 @@ ORDER BY (dispatch->>'next')::bigint LIMIT 100`,
               grossAmount: root.grossAmount,
               unitRate: root.unitRate,
               candidateIds: [],
-              status: S.SEARCHING_CAREGIVER,
+              status: root.status,
+              ...(quote ? snapshot(quote, index + 1, root.id, dto, expiresAt) : {}),
             }),
           );
-          if (root.paymentProvider === 'WALLET') {
+          if (!quote && root.paymentProvider === 'WALLET') {
             children.push(r);
             await this.payment.bookingFunds('hold', r);
             r.paymentStatus = 'HELD';
@@ -565,7 +608,7 @@ ORDER BY (dispatch->>'next')::bigint LIMIT 100`,
           await m.insert(History, {
             bookingId: r.id,
             fromStatus: null,
-            toStatus: S.SEARCHING_CAREGIVER,
+            toStatus: r.status,
             changedBy: root.customerId,
             reason: 'Lịch tuần',
           });
@@ -576,6 +619,7 @@ ORDER BY (dispatch->>'next')::bigint LIMIT 100`,
       await Promise.all(children.map((r) => this.payment.bookingFunds('release', r)));
       throw e;
     }
+    if (quote) return booking;
     try {
       return await this.run(booking.id);
     } catch (e) {
@@ -591,6 +635,7 @@ ORDER BY (dispatch->>'next')::bigint LIMIT 100`,
     choice?: { customer: string; dto: SearchChoice },
   ): Promise<Booking> {
     const alerts: { id: string; body: string }[] = [];
+    const refunds: Booking[] = [];
     let attempted: { cg: string; rows: Booking[] } | undefined;
     const result = await this.db
       .transaction(async (m) => {
@@ -656,7 +701,9 @@ ORDER BY (dispatch->>'next')::bigint LIMIT 100`,
           x.open = false;
           for (const r of rows) {
             r.voucherReserved = false;
-            if (r.paymentStatus === 'HELD') {
+            if (r.billing) r.billing.stage = 'CLOSED';
+            if (r.billing && r.paymentStatus === 'HELD') refunds.push(r);
+            else if (r.paymentStatus === 'HELD') {
               await this.payment.bookingFunds('release', r);
               r.paymentStatus = 'RELEASED';
             }
@@ -673,6 +720,12 @@ ORDER BY (dispatch->>'next')::bigint LIMIT 100`,
           if (choice.customer !== b.customerId || instant?.phase !== 'choice' || now >= x.deadline)
             throw conflict();
           if (choice.dto.action === 'schedule') {
+            if (b.billing)
+              throw new AppException(
+                409,
+                'NEW_QUOTE_REQUIRED',
+                'Hãy hủy đơn đặt ngay và xác nhận báo giá, tiền cọc cho lịch đặt trước',
+              );
             const start = Date.parse(choice.dto.startTime ?? '');
             if (
               !Number.isFinite(start) ||
@@ -1008,6 +1061,7 @@ ORDER BY (dispatch->>'next')::bigint LIMIT 100`,
         }
         throw error;
       });
+    await this.releaseClosed(refunds);
     await Promise.all(
       alerts.map((a) =>
         this.notifications.sendNotification({

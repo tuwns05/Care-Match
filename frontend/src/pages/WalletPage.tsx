@@ -1,3 +1,4 @@
+import { BookingFunds } from './BookingFunds';
 import { useEffect, useState } from 'react';
 import { ExternalLink, Landmark, Plus, RefreshCcw, Wallet, X } from 'lucide-react';
 import { ApiError } from '../api/client';
@@ -154,6 +155,7 @@ export function WalletPage() {
         <h1 className="mt-1 text-[26px] font-semibold tracking-[-0.02em] text-ink">Ví tiền</h1>
       </div>
 
+      {user?.role === 'CUSTOMER' && <BookingFunds reload={loadWallet} />}
       {error && (
         <div className="rounded-[10px] border border-red-200 bg-red-50 px-4 py-3 text-[14px] text-red-700">
           {error}

@@ -16,6 +16,7 @@ export const ALLOWED_BOOKING_TRANSITIONS: Record<BookingStatus, BookingStatus[]>
     BookingStatus.CANCELLED,
   ],
   [BookingStatus.PENDING_PAYMENT]: [
+    BookingStatus.SEARCHING_CAREGIVER,
     BookingStatus.WAITING_CAREGIVER,
     BookingStatus.CONFIRMED,
     BookingStatus.EXPIRED,

@@ -120,6 +120,20 @@ describe('Scheduled actions', () => {
     ]);
   });
 
+  it.each([
+    [0, 0],
+    [1, 5],
+    [2, 5],
+  ])('uses configured repeat penalty with %i previous misses', async (count, points) => {
+    const { service, m } = setup(hour);
+    m.query.mockResolvedValue([{ count, settings: { enabled: true, missed: 5 } }]);
+    await service.sweep();
+    expect(m.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO booking_incidents'), [
+      '0',
+      'caregiver',
+      points,
+    ]);
+  });
   it('keeps the slot until approved, including a rejected scheduling write', async () => {
     const { b, act, schedules, payment } = setup();
     const old = b.startTime,

@@ -1,9 +1,11 @@
+import { BillingService } from './billing.service';
+import { price } from './billing.policy';
 import { ShiftService, finishAt } from './shift.service';
 import { AttendanceService } from './attendance.service';
 import { DispatchService } from './dispatch.service';
 import { HttpStatus, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Raw, Repository } from 'typeorm';
 import { AppException, createPaginatedResult } from '@app/common';
 import { BookingStatus, JwtUserPayload, Role, Specialty } from '@app/contracts';
 import { AuthClient } from '../../clients/auth.client';
@@ -65,6 +67,7 @@ export class BookingsService {
     @Optional() private readonly dispatchService?: DispatchService,
     @Optional() private readonly attendance?: AttendanceService,
     @Optional() private shifts?: ShiftService,
+    @Optional() private billing?: BillingService,
   ) {}
 
   private async resolveAssignedCaregivers(
@@ -205,6 +208,23 @@ export class BookingsService {
     };
   }
 
+  async quote(dto: CreateBookingDto, header?: string) {
+    const now = Date.now(),
+      start = dto.asap ? new Date(now + 60000) : new Date(dto.startTime);
+    const end = new Date(+start + (Date.parse(dto.endTime) - Date.parse(dto.startTime)));
+    if (!(end > start))
+      throw new AppException(400, 'INVALID_TIME_RANGE', 'Giờ kết thúc không hợp lệ');
+    const rules = await this.dispatchService!.validate(dto, start, end, now);
+    const { gross, totalAmount } = await this.computeTotalAmount(dto, start, end, header);
+    return price(
+      dto,
+      +start,
+      now,
+      rules.enabled ? rules : { ...rules, surcharges: [] },
+      gross,
+      totalAmount,
+    );
+  }
   async createBooking(
     customerId: string,
     dto: CreateBookingDto,
@@ -245,70 +265,103 @@ export class BookingsService {
       (dto.preferredId ||
         (dto.weeks ?? 1) > 1 ||
         dto.offsets?.length ||
-        !['CASH', 'WALLET'].includes(dto.paymentProvider || 'WALLET'))
+        !['CASH', 'WALLET', 'PAYOS'].includes(dto.paymentProvider || 'WALLET'))
     )
       throw new AppException(
         400,
         'INVALID_INSTANT',
-        'Đặt ngay chỉ áp dụng cho ca lẻ, hệ thống tìm người, thanh toán ví hoặc tiền mặt',
+        'Đặt ngay chỉ áp dụng cho ca lẻ, hệ thống tìm người, thanh toán ví, QR hoặc tiền mặt',
       );
     const { once, gross, rate, totalAmount, serviceName, requiredCertCode } =
       await this.computeTotalAmount(dto, startTime, endTime, authorizationHeader);
     const paymentProvider = dto.paymentProvider || 'WALLET';
 
-    const rules =
-      this.dispatchService && ['WALLET', 'CASH'].includes(paymentProvider)
-        ? await this.dispatchService.validate(dto, startTime, endTime, requestedAt)
-        : undefined;
+    const rules = this.dispatchService
+      ? await this.dispatchService.validate(dto, startTime, endTime, requestedAt)
+      : undefined;
     const patient =
       rules?.enabled && authorizationHeader
         ? await this.profileClient?.patient(dto.patientId, authorizationHeader)
         : undefined;
     if (this.dispatchService) await this.paymentClient.checkCustomer(customerId);
     if (
-      !['CASH', 'WALLET'].includes(paymentProvider) &&
-      (!totalAmount || dto.preferredId || dto.weeks || dto.offsets?.length)
+      (rules?.enabled && paymentProvider === 'MOCK') ||
+      (!rules?.enabled &&
+        !['CASH', 'WALLET'].includes(paymentProvider) &&
+        (!totalAmount || dto.preferredId || dto.weeks || dto.offsets?.length))
     )
       throw new AppException(400, 'UNSUPPORTED_PROVIDER', 'Đơn này cần dùng tiền mặt hoặc ví');
-    const booking = await this.bookingRepo
-      .save(
-        this.bookingRepo.create({
-          voucherReserved: once,
-          customerId,
-          patientId: dto.patientId,
-          serviceId: dto.serviceId,
-          caregiverId: null,
-          scheduleId: null,
-          symptomNote: dto.symptomNote,
-          startTime,
-          endTime,
-          serviceAddress: dto.serviceAddress,
-          requiresArrival: true,
-          serviceLat: dto.serviceLat,
-          serviceLon: dto.serviceLon,
-          promotionCode: dto.promotionCode?.trim() || null,
-          grossAmount: String(gross),
-          unitRate: rate === null ? null : String(rate),
-          totalAmount: String(totalAmount),
-          paymentProvider,
-          paymentStatus: 'UNPAID',
-          paymentUrl: null,
-          matchMode: null,
-          candidateIds: [],
-          currentCandidateIndex: 0,
-          currentInvitedCaregiverId: null,
-          status: BookingStatus.SEARCHING_CAREGIVER,
-        }),
-      )
-      .catch((error) => {
-        if (error?.driverError?.constraint === 'booking_single_voucher')
-          throw new AppException(
-            409,
-            'VOUCHER_USED',
-            'Bạn đã dùng hoặc đang giữ mã này cho một đơn khác',
-          );
-        throw error;
-      });
+    const draft = this.bookingRepo.create({
+      voucherReserved: once,
+      customerId,
+      patientId: dto.patientId,
+      serviceId: dto.serviceId,
+      caregiverId: null,
+      scheduleId: null,
+      symptomNote: dto.symptomNote,
+      startTime,
+      endTime,
+      serviceAddress: dto.serviceAddress,
+      requiresArrival: true,
+      serviceLat: dto.serviceLat,
+      serviceLon: dto.serviceLon,
+      promotionCode: dto.promotionCode?.trim() || null,
+      grossAmount: String(gross),
+      unitRate: rate === null ? null : String(rate),
+      totalAmount: String(totalAmount),
+      paymentProvider,
+      paymentStatus: 'UNPAID',
+      paymentUrl: null,
+      matchMode: null,
+      candidateIds: [],
+      currentCandidateIndex: 0,
+      currentInvitedCaregiverId: null,
+      status: rules?.enabled ? BookingStatus.PENDING_PAYMENT : BookingStatus.SEARCHING_CAREGIVER,
+    });
+    const quote = rules?.enabled
+      ? price(dto, +startTime, requestedAt, rules, gross, totalAmount)
+      : undefined;
+    if (quote?.scheduled && !dto.depositProvider)
+      throw new AppException(400, 'DEPOSIT_REQUIRED', 'Chọn ví hoặc chuyển khoản để đặt cọc');
+    if (
+      quote &&
+      (((dto.quoteTotal != null || quote.items.some((i) => i.fees.length)) &&
+        quote.total !== dto.quoteTotal) ||
+        (dto.quoteInitial != null && dto.quoteInitial !== quote.initial) ||
+        (dto.quoteScheduled != null && dto.quoteScheduled !== quote.scheduled))
+    )
+      throw new AppException(409, 'PRICE_CHANGED', 'Giá đã thay đổi, hãy xem lại báo giá');
+    const booking = await (
+      quote
+        ? this.dispatchService!.start(
+            draft,
+            serviceName,
+            requiredCertCode,
+            dto,
+            requestedAt,
+            rules,
+            patient,
+            quote,
+          )
+        : this.bookingRepo.save(draft)
+    ).catch((error) => {
+      if (error?.driverError?.constraint === 'booking_single_voucher')
+        throw new AppException(
+          409,
+          'VOUCHER_USED',
+          'Bạn đã dùng hoặc đang giữ mã này cho một đơn khác',
+        );
+      throw error;
+    });
+    if (quote) {
+      try {
+        return await this.billing!.act(booking.id, customerId, 'refresh');
+      } catch {
+        // The remote hold may have succeeded. Reuse the persisted order on retry.
+        this.logger.warn('Pending collection for ' + booking.id);
+        return this.bookingRepo.findOneByOrFail({ id: booking.id });
+      }
+    }
     await this.recordHistory(booking.id, null, BookingStatus.SEARCHING_CAREGIVER, customerId);
 
     try {
@@ -382,7 +435,7 @@ export class BookingsService {
     const booking = await this.bookingRepo.findOne({ where: { id } });
     if (
       !booking ||
-      booking.paymentProvider !== 'WALLET' ||
+      (!booking.billing && booking.paymentProvider !== 'WALLET') ||
       ![BookingStatus.CANCELLED, BookingStatus.NO_CAREGIVER_AVAILABLE].includes(booking.status) ||
       !['HELD', 'UNPAID'].includes(booking.paymentStatus)
     )
@@ -392,7 +445,11 @@ export class BookingsService {
 
   private async releaseFunds(booking: BookingEntity) {
     await this.paymentClient.bookingFunds('release', booking);
-    await this.bookingRepo.update({ id: booking.id }, { paymentStatus: 'RELEASED' });
+    if (booking.billing) booking.billing.stage = 'CLOSED';
+    await this.bookingRepo.update(
+      { id: booking.id },
+      { paymentStatus: 'RELEASED', ...(booking.billing ? { billing: booking.billing } : {}) },
+    );
     booking.paymentStatus = 'RELEASED';
   }
 
@@ -872,7 +929,7 @@ export class BookingsService {
         'Bạn không có quyền thanh toán cho đơn này',
       );
     }
-    if (booking.status !== BookingStatus.PENDING_PAYMENT) {
+    if (booking.billing || booking.status !== BookingStatus.PENDING_PAYMENT) {
       throw new AppException(
         HttpStatus.CONFLICT,
         'BOOKING_NOT_PENDING_PAYMENT',
@@ -922,6 +979,8 @@ export class BookingsService {
       );
     }
 
+    if (booking.billing)
+      throw new AppException(409, 'V2_BILLING', 'Đơn này cần đối soát theo giao dịch V2');
     if (dto.status === 'PAID') {
       if (booking.status === BookingStatus.CONFIRMED && booking.paymentStatus === 'PAID') {
         return booking;
@@ -1042,6 +1101,8 @@ export class BookingsService {
       );
     }
 
+    if (booking.billing && booking.status === BookingStatus.PENDING_PAYMENT)
+      return this.billing!.act(booking.billing.groupId, user.sub, 'cancel');
     if (
       booking.seriesId &&
       !booking.dispatch?.replacing &&
@@ -1065,7 +1126,7 @@ export class BookingsService {
       booking.grossAmount &&
       this.attendance &&
       [BookingStatus.CONFIRMED, BookingStatus.ARRIVED].includes(booking.status) &&
-      ['WALLET', 'CASH'].includes(booking.paymentProvider)
+      (booking.billing || ['WALLET', 'CASH'].includes(booking.paymentProvider))
     ) {
       return this.attendance.act(
         id,
@@ -1091,6 +1152,7 @@ export class BookingsService {
         status: BookingStatus.CANCELLED,
         voucherReserved: false,
         cancelReason: dto.reason.trim(),
+        ...(booking.billing ? { billing: { ...booking.billing, stage: 'CLOSED' as const } } : {}),
         cancelledBy: user.sub,
         currentInvitedCaregiverId: null,
       })
@@ -1177,7 +1239,11 @@ export class BookingsService {
     const arrivedAt = new Date();
     const result = await this.bookingRepo.update(
       { id, caregiverId, status: BookingStatus.CONFIRMED },
-      { status: BookingStatus.ARRIVED, arrivedAt },
+      {
+        status: BookingStatus.ARRIVED,
+        arrivedAt,
+        attendance: { ...booking.attendance, arrivalGps: { lat: dto.lat, lng: dto.lon, distance } },
+      },
     );
     if (!result.affected) throw new AppException(409, 'BOOKING_CHANGED', 'Ca vừa thay đổi');
     await this.recordHistory(
@@ -1203,12 +1269,36 @@ export class BookingsService {
         'Kiểm tra giờ làm và xác nhận đã đến trước khi bắt đầu ca',
       );
     }
+    if (
+      current.attendance?.evidencePending ||
+      (current.billing &&
+        current.billing.stage !== 'READY' &&
+        !(current.billing.stage === 'DEPOSIT' && current.paymentProvider === 'CASH'))
+    )
+      throw new AppException(
+        409,
+        'CHECK_IN_BLOCKED',
+        'Cần hoàn tất thanh toán hoặc chờ xử lý bằng chứng',
+      );
     const template =
-      current.grossAmount && ['WALLET', 'CASH'].includes(current.paymentProvider) && this.shifts
+      current.grossAmount &&
+      (current.billing || ['WALLET', 'CASH'].includes(current.paymentProvider)) &&
+      this.shifts
         ? await this.shifts.template(current.serviceId)
         : null;
     const result = await this.bookingRepo.update(
-      { id, caregiverId, status: previous },
+      {
+        id,
+        caregiverId,
+        status: previous,
+        ...(current.billing
+          ? {
+              attendance: Raw(
+                (alias) => 'COALESCE(' + alias + "->>'evidencePending','false')='false'",
+              ),
+            }
+          : {}),
+      },
       {
         status: BookingStatus.IN_PROGRESS,
         checkedInAt: now,
@@ -1258,7 +1348,7 @@ export class BookingsService {
   async reconcileCheckouts() {
     const rows: { id: string }[] = await this.bookingRepo.query(
       `SELECT id FROM bookings
- WHERE status='IN_PROGRESS' AND gross_amount IS NOT NULL AND payment_provider IN ('WALLET','CASH')
+ WHERE status='IN_PROGRESS' AND gross_amount IS NOT NULL AND (billing IS NOT NULL OR payment_provider IN ('WALLET','CASH'))
  AND ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 100`,
       [this.recoveryCursor],
     );
@@ -1282,6 +1372,7 @@ export class BookingsService {
           return false;
         r.status = BookingStatus.COMPLETED;
         r.paymentStatus = 'PAID';
+        if (r.billing) r.billing.stage = 'CLOSED';
         r.totalAmount = String(bill.amount);
         r.checkedOutAt = new Date(bill.completedAt);
         await m.save(r);
@@ -1314,7 +1405,10 @@ export class BookingsService {
         'Không tìm thấy lịch khám được giao cho bạn',
       );
     }
-    if (booking.grossAmount && ['WALLET', 'CASH'].includes(booking.paymentProvider)) {
+    if (
+      booking.grossAmount &&
+      (booking.billing || ['WALLET', 'CASH'].includes(booking.paymentProvider))
+    ) {
       const result = await this.bookingRepo.manager.transaction(async (m) => {
         const r = await m.findOne(BookingEntity, {
           where: { id, caregiverId },
@@ -1341,10 +1435,15 @@ export class BookingsService {
           until - Math.max(+r.startTime, +(r.checkedInAt ?? r.startTime)),
         );
         const actual = r.unitRate
-          ? Math.min(planned, Math.round((Number(r.unitRate) * Math.ceil(elapsed / 60000)) / 60))
+          ? Math.min(
+              planned,
+              (r.billing?.fees[0]?.amount ?? 0) +
+                Math.round((Number(r.unitRate) * Math.ceil(elapsed / 60000)) / 60),
+            )
           : planned;
         const settlement = await this.paymentClient.close(r, 'complete', actual);
         r.paymentStatus = 'PAID';
+        if (r.billing) r.billing.stage = 'CLOSED';
         r.status = BookingStatus.COMPLETED;
         r.checkedOutAt = new Date();
         r.totalAmount = String(settlement.amount);
@@ -1505,7 +1604,7 @@ export class BookingsService {
 
   async handlePaymentTimeout(bookingId: string): Promise<void> {
     const booking = await this.bookingRepo.findOne({ where: { id: bookingId } });
-    if (!booking || booking.status !== BookingStatus.PENDING_PAYMENT) {
+    if (!booking || booking.billing || booking.status !== BookingStatus.PENDING_PAYMENT) {
       return;
     }
     await this.handlePaymentResult(bookingId, { status: 'EXPIRED' });

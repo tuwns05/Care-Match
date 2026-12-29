@@ -14,6 +14,66 @@ export class PaymentClient {
       data,
     });
   }
+  funds(
+    customerId: string,
+    items: { bookingId: string; amount: number }[],
+    purpose: 'deposit' | 'balance',
+    provider: string,
+    expiresAt: number,
+    cancel = false,
+  ) {
+    return this.post<{
+      status: 'PAID' | 'PENDING' | 'EXPIRED';
+      amount: number;
+      closed?: boolean;
+      checkoutUrl?: string;
+      qrCodeDataUrl?: string;
+    }>('v2/funds', {
+      customerId,
+      items,
+      purpose,
+      provider,
+      expiresAt: new Date(expiresAt).toISOString(),
+      cancel,
+    });
+  }
+  cancelV2(
+    b: Pick<BookingEntity, 'id' | 'customerId'> & Partial<BookingEntity>,
+    retained: number,
+    compensation: number,
+    reason: string,
+  ) {
+    return this.post<{
+      amount: number;
+      caregiverAmount: number;
+      platformAmount: number;
+      due: number;
+    }>('v2/cancel', {
+      customerId: b.customerId,
+      caregiverId: b.caregiverId ?? undefined,
+      bookingId: b.id,
+      retained,
+      compensation,
+      reason,
+    });
+  }
+  noShow(b: BookingEntity, amount: number) {
+    return this.post<{
+      amount: number;
+      caregiverAmount: number;
+      platformAmount: number;
+      due: number;
+    }>('v2/no-show', {
+      customerId: b.customerId,
+      caregiverId: b.caregiverId,
+      bookingId: b.id,
+      amount,
+      consent: b.billing?.debtConsent === true,
+    });
+  }
+  reverse(b: BookingEntity, reason: string) {
+    return this.post('v2/reverse', { customerId: b.customerId, bookingId: b.id, reason });
+  }
   settled(ids: string[]) {
     return this.post<
       {
@@ -36,6 +96,7 @@ export class PaymentClient {
       quotes: rows.map((r) => ({
         bookingId: r.id,
         gross: Number(r.grossAmount),
+        deposit: r.billing?.deposit,
         discount: Number(r.grossAmount) - Number(r.totalAmount),
       })),
     });
@@ -52,6 +113,7 @@ export class PaymentClient {
       customerId: b.customerId,
       kind,
       gross,
+      deposit: b.billing?.deposit,
       original: Number(b.grossAmount),
       provider: b.paymentProvider,
       discount: Number(b.grossAmount) - Number(b.totalAmount),
@@ -59,8 +121,15 @@ export class PaymentClient {
   }
   async bookingFunds(
     action: 'hold' | 'capture' | 'release',
-    booking: { id: string; customerId: string; totalAmount: string },
+    booking: {
+      id: string;
+      customerId: string;
+      totalAmount: string;
+      billing?: BookingEntity['billing'];
+    },
   ) {
+    if (action === 'release' && booking.billing)
+      return this.cancelV2(booking, 0, 0, 'Hoàn tiền ca chưa có người nhận');
     if (Number(booking.totalAmount) === 0) return { status: 'ZERO' };
     const baseUrl = (process.env.PAYMENT_SERVICE_URL || 'http://127.0.0.1:3005').replace(
       /\/+$/,

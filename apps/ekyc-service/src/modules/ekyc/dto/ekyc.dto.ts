@@ -1,6 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
+  IsUUID,
   IsArray,
   IsDateString,
   IsEnum,
@@ -76,15 +78,18 @@ export class SubmitEkycDto {
   @IsNotEmpty({ message: 'Thiếu ảnh chân dung (selfie)' })
   selfieImage: string;
 
-  @ApiPropertyOptional({
-    example: ['turn_right', 'turn_left', 'look_up', 'look_down', 'move_closer'],
-    description: 'Danh sách động tác kiểm tra thực thể sống đã hoàn thành',
-  })
-  @IsOptional()
+  @IsUUID() livenessProof: string;
+}
+
+export class EnrollmentScan {
+  @IsUUID() challenge: string;
   @IsArray()
-  @ArrayMaxSize(10)
+  @ArrayMinSize(3)
+  @ArrayMaxSize(3)
   @IsString({ each: true })
-  livenessChallenges?: string[];
+  @MaxLength(220000, { each: true })
+  @Matches(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/, { each: true })
+  frames: string[];
 }
 
 export class AdminListEkycQueryDto {

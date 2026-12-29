@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   Clock,
   Info,
-  MapPin,
   Search,
   ShieldAlert,
   Tag,
@@ -13,11 +12,17 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { LocationFields } from '../components/LocationFields';
 import { catalogApi } from '../api/catalog.api';
 import { profileApi } from '../api/profile.api';
-import { bookingsApi, type BookingRules } from '../api/bookings.api';
+import {
+  bookingsApi,
+  type BookingRules,
+  type Quote,
+  type Provider,
+  type CreateBookingInput,
+} from '../api/bookings.api';
 import { bookingWindow } from './booking-window';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -68,6 +73,11 @@ function getTomorrowDate(): string {
 }
 
 export function BookingPage() {
+  const navigate = useNavigate();
+  const [quote, setQuote] = useState<Quote>();
+  const [draft, setDraft] = useState<CreateBookingInput>();
+  const [depositProvider, setDepositProvider] = useState<'WALLET' | 'PAYOS'>('WALLET');
+  const [debtConsent, setDebtConsent] = useState(false);
   const { user } = useAuth();
   const [searchParams] = useSearchParams();
   const initialServiceId = searchParams.get('serviceId') || '';
@@ -147,9 +157,9 @@ export function BookingPage() {
   const [bookingResult, setBookingResult] = useState<{
     message: string;
     noCaregiver: boolean;
-    provider: 'WALLET' | 'CASH';
+    provider: Provider;
   } | null>(null);
-  const [paymentProvider, setPaymentProvider] = useState<'WALLET' | 'CASH'>('WALLET');
+  const [paymentProvider, setPaymentProvider] = useState<Provider>('WALLET');
   const [paymentError, setPaymentError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -271,23 +281,77 @@ export function BookingPage() {
     }
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (matchedCriticalKeyword || !selectedService || !selectedPatient) {
       setError('Vui lòng chọn hồ sơ người được chăm sóc');
       return;
     }
-    if (needsInstantConsent || scheduleError || (!instant && !rules)) return;
+    if (needsInstantConsent || scheduleError || !rules) return;
+    if (!point.lat || !point.lon) {
+      setError('Chọn vị trí chăm sóc trước khi đặt lịch');
+      return;
+    }
     if (!address.trim()) {
       setError('Vui lòng nhập địa chỉ chăm sóc');
       return;
     }
     setError(null);
     setPaymentError(null);
+    setDebtConsent(false);
+    const start = asap ? new Date(Date.now() + 60000) : new Date(startAt);
+    const end = new Date(start);
+    end.setHours(end.getHours() + durationHours);
+    const body: CreateBookingInput = {
+      patientId: selectedPatient.id,
+      asap,
+      preferredId: instant ? undefined : preferredId || undefined,
+      fallback,
+      weeks: instant ? 1 : weeks,
+      offsets: instant ? [] : offsets,
+      serviceId: selectedService.id,
+      symptomNote,
+      startTime: start.toISOString(),
+      endTime: end.toISOString(),
+      serviceAddress: address.trim(),
+      serviceLat: Number(point.lat),
+      serviceLon: Number(point.lon),
+      promotionCode: appliedPromo?.code,
+      totalAmount,
+      paymentProvider,
+
+      ...(rules?.enabled
+        ? {
+            depositProvider: instant ? undefined : depositProvider,
+            debtConsent: instant && paymentProvider === 'CASH' && debtConsent,
+          }
+        : {}),
+    };
+    setDraft(body);
+    setQuote(undefined);
     setShowPaymentConfirm(true);
+    if (rules?.enabled) {
+      setSubmittingBooking(true);
+      try {
+        const price = await bookingsApi.quote(body);
+        if (price.scheduled === instant) {
+          setShowPaymentConfirm(false);
+          setNow(Date.now());
+          setError(
+            'Lịch đã chuyển sang đặt ngay. Vui lòng kiểm tra lại thời gian và phương thức thanh toán.',
+          );
+          return;
+        }
+        setQuote(price);
+      } catch (e) {
+        setPaymentError(e instanceof Error ? e.message : 'Không tải được báo giá');
+      } finally {
+        setSubmittingBooking(false);
+      }
+    }
   };
 
-  const confirmWalletPayment = async () => {
+  const confirmBooking = async () => {
     if (!selectedService || !selectedPatient) return;
     setSubmittingBooking(true);
     setBookingResult(null);
@@ -303,26 +367,27 @@ export function BookingPage() {
         setError('Giờ hẹn đã qua hoặc chuyển sang đặt ngay. Vui lòng kiểm tra lại lịch.');
         return;
       }
-      const end = new Date(start);
-      end.setHours(end.getHours() + durationHours);
+      if (!draft || (rules?.enabled && !quote)) return;
       const booking = await bookingsApi.create({
-        patientId: selectedPatient.id,
-        asap,
-        preferredId: instant ? undefined : preferredId || undefined,
-        fallback,
-        weeks: instant ? 1 : weeks,
-        offsets: instant ? [] : offsets,
-        serviceId: selectedService.id,
-        symptomNote,
-        startTime: start.toISOString(),
-        endTime: end.toISOString(),
-        serviceAddress: address.trim(),
-        serviceLat: Number(point.lat),
-        serviceLon: Number(point.lon),
-        promotionCode: appliedPromo?.code,
-        totalAmount,
-        paymentProvider,
+        ...draft,
+        ...(asap
+          ? {
+              startTime: start.toISOString(),
+              endTime: new Date(start.getTime() + durationHours * 3600000).toISOString(),
+            }
+          : {}),
+        quoteTotal: quote?.total,
+        quoteInitial: quote?.initial,
+        quoteScheduled: quote?.scheduled,
+        debtConsent:
+          draft.debtConsent === undefined
+            ? undefined
+            : instant && paymentProvider === 'CASH' && debtConsent,
       });
+      if (rules?.enabled) {
+        navigate('/bookings#booking-' + booking.id);
+        return;
+      }
       const shortCode = booking.id.slice(0, 8).toUpperCase();
       const noCaregiver = booking.status === 'NO_CAREGIVER_AVAILABLE';
       setBookingResult({
@@ -679,28 +744,13 @@ export function BookingPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="address" className="block text-[13px] font-medium text-ink">
-                Địa chỉ thực hiện chăm sóc
-              </label>
-              <div className="relative">
-                <MapPin
-                  size={16}
-                  strokeWidth={1.5}
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-muted"
-                />
-                <input
-                  id="address"
-                  type="text"
-                  required
-                  value={address}
-                  onChange={(e) => {
-                    setAddress(e.target.value);
-                    if (point.lat || point.lon) setPoint({ lat: '', lon: '' });
-                  }}
-                  placeholder="Số nhà, đường, phường/xã, quận/huyện"
-                  className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface pl-10 pr-3.5 text-[14px] text-ink placeholder:text-ink-muted focus:border-accent focus:bg-page"
-                />
-              </div>
+              <LocationFields
+                customer
+                value={point}
+                onChange={setPoint}
+                address={address}
+                setAddress={setAddress}
+              />
             </div>
 
             <div className="space-y-1.5">
@@ -710,11 +760,11 @@ export function BookingPage() {
                   {rules.weeks} tuần và {rules.slots} ca.
                 </p>
               )}
-              {!rules && !instant && (
+              {!rules && (
                 <p role="status">
                   {rulesFailed
-                    ? 'Không tải được giới hạn đặt trước. Hãy tải lại trang.'
-                    : 'Đang tải giới hạn đặt trước…'}
+                    ? 'Không tải được cấu hình đặt lịch. Hãy tải lại trang.'
+                    : 'Đang tải cấu hình đặt lịch…'}
                 </p>
               )}
               {(instant || rules) && scheduleError && (
@@ -844,7 +894,6 @@ export function BookingPage() {
                   </fieldset>
                 </>
               )}
-              <LocationFields value={point} onChange={setPoint} />
             </div>
             <div className="space-y-1.5">
               <label htmlFor="promo" className="block text-[13px] font-medium text-ink">
@@ -949,7 +998,24 @@ export function BookingPage() {
             </dl>
 
             <div className="space-y-1.5">
-              <p className="text-[13px] font-medium text-ink">Phương thức thanh toán</p>
+              {rules?.enabled && !instant && (
+                <label className="block pb-2 text-[13px]">
+                  Đặt cọc 10% giá gốc cho {count} ca
+                  <select
+                    className="mt-1 block w-full rounded-lg border border-hairline p-2"
+                    value={depositProvider}
+                    onChange={(e) =>
+                      setDepositProvider(e.target.value === 'PAYOS' ? 'PAYOS' : 'WALLET')
+                    }
+                  >
+                    <option value="WALLET">Ví điện tử</option>
+                    <option value="PAYOS">Chuyển khoản QR payOS</option>
+                  </select>
+                </label>
+              )}
+              <p className="text-[13px] font-medium text-ink">
+                {rules?.enabled && !instant ? 'Thanh toán phần còn lại' : 'Phương thức thanh toán'}
+              </p>
               <div className="grid grid-cols-2 gap-2 rounded-[10px] border border-hairline bg-surface p-1">
                 <button
                   type="button"
@@ -973,6 +1039,20 @@ export function BookingPage() {
                 >
                   Tiền mặt sau ca
                 </button>
+                {rules?.enabled && (
+                  <button
+                    type="button"
+                    className={
+                      'col-span-2 rounded-lg p-2 text-[13px] ' +
+                      (paymentProvider === 'PAYOS'
+                        ? 'border border-accent-border bg-accent-soft text-accent-ink'
+                        : 'text-ink-secondary')
+                    }
+                    onClick={() => setPaymentProvider('PAYOS')}
+                  >
+                    Chuyển khoản QR payOS
+                  </button>
+                )}
               </div>
             </div>
 
@@ -981,28 +1061,36 @@ export function BookingPage() {
               disabled={
                 needsInstantConsent ||
                 Boolean(scheduleError) ||
-                (!instant && !rules) ||
+                !rules ||
                 Boolean(matchedCriticalKeyword) ||
                 !selectedService ||
                 submittingBooking
               }
               className="inline-flex h-12 w-full items-center justify-center rounded-[10px] bg-accent px-5 text-[15px] font-medium text-white transition-[background-color,transform] duration-150 ease-standard hover:bg-accent-hover active:scale-[0.98] disabled:opacity-50"
             >
-              {submittingBooking
-                ? paymentProvider === 'CASH'
-                  ? 'Đang đặt lịch'
-                  : 'Đang tạm giữ tiền'
-                : paymentProvider === 'CASH'
-                  ? 'Đặt lịch · Trả tiền mặt'
-                  : 'Đặt lịch · Tạm giữ tiền trong ví'}
+              {rules?.enabled
+                ? submittingBooking
+                  ? 'Đang xử lý…'
+                  : 'Xem báo giá và xác nhận'
+                : submittingBooking
+                  ? paymentProvider === 'CASH'
+                    ? 'Đang đặt lịch'
+                    : 'Đang tạm giữ tiền'
+                  : paymentProvider === 'CASH'
+                    ? 'Đặt lịch · Trả tiền mặt'
+                    : 'Đặt lịch · Tạm giữ tiền trong ví'}
             </button>
 
             <div className="flex items-start gap-2 text-[12px] leading-[1.5] text-ink-muted">
               <Info size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" />
               <span>
-                {paymentProvider === 'CASH'
-                  ? 'Hệ thống tự động gửi yêu cầu tới nhân viên phù hợp gần bạn nhất. Bạn thanh toán tiền mặt trực tiếp khi nhân viên hoàn tất ca'
-                  : 'Tiền được tạm giữ khi đặt lịch và chỉ thu khi hoàn tất ca. Nếu không tìm được nhân viên, khoản giữ sẽ được giải phóng.'}
+                {rules?.enabled
+                  ? instant
+                    ? 'Kiểm tra phụ phí trước khi xác nhận. Chuyển khoản cần thanh toán đủ trước khi tìm nhân viên.'
+                    : 'Chỉ tìm nhân viên khi đã nhận cọc. Phần còn lại thanh toán trước khi bắt đầu ca hoặc bằng tiền mặt sau ca.'
+                  : paymentProvider === 'CASH'
+                    ? 'Hệ thống tự động gửi yêu cầu tới nhân viên phù hợp gần bạn nhất. Bạn thanh toán tiền mặt trực tiếp khi nhân viên hoàn tất ca'
+                    : 'Tiền được tạm giữ khi đặt lịch và chỉ thu khi hoàn tất ca. Nếu không tìm được nhân viên, khoản giữ sẽ được giải phóng.'}
               </span>
             </div>
 
@@ -1057,18 +1145,26 @@ export function BookingPage() {
               onPointerDown={(event) => event.stopPropagation()}
               onClick={(event) => event.stopPropagation()}
             >
-              <div className="animate-page-enter w-full max-w-[420px] rounded-[16px] border border-hairline bg-page p-5 shadow-[0_24px_80px_rgba(15,23,42,0.28)] sm:p-6">
+              <div className="animate-page-enter max-h-[90vh] overflow-y-auto w-full max-w-[420px] rounded-[16px] border border-hairline bg-page p-5 shadow-[0_24px_80px_rgba(15,23,42,0.28)] sm:p-6">
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <h2 id="wallet-payment-title" className="text-[18px] font-semibold text-ink">
-                      {paymentProvider === 'CASH'
-                        ? 'Xác nhận đặt lịch trả tiền mặt'
-                        : 'Xác nhận tạm giữ tiền'}
+                      {rules?.enabled
+                        ? 'Xác nhận đặt lịch'
+                        : paymentProvider === 'CASH'
+                          ? 'Xác nhận đặt lịch trả tiền mặt'
+                          : 'Xác nhận tạm giữ tiền'}
                     </h2>
                     <p className="mt-1 text-[13px] text-ink-muted">
-                      {paymentProvider === 'CASH'
-                        ? 'Không trừ ví lúc đặt — bạn thanh toán tiền mặt khi hoàn tất ca'
-                        : 'Số dư khả dụng sẽ giảm tương ứng. Tiền chỉ được thu khi hoàn tất ca.'}
+                      {rules?.enabled
+                        ? (instant ? 'Thanh toán' : 'Sau khi cọc') +
+                          ' · ' +
+                          { CASH: 'Tiền mặt sau ca', PAYOS: 'QR payOS', WALLET: 'Tạm giữ qua ví' }[
+                            paymentProvider
+                          ]
+                        : paymentProvider === 'CASH'
+                          ? 'Không trừ ví lúc đặt — bạn thanh toán tiền mặt khi hoàn tất ca'
+                          : 'Số dư khả dụng sẽ giảm tương ứng. Tiền chỉ được thu khi hoàn tất ca.'}
                     </p>
                   </div>
                   <button
@@ -1104,14 +1200,84 @@ export function BookingPage() {
                       {new Date(last).toLocaleDateString('vi-VN')}
                     </p>
                   )}
-                  <div className="flex justify-between border-t border-hairline pt-3">
-                    <span className="font-medium text-ink">
-                      {paymentProvider === 'CASH' ? 'Thu khi xong ca' : 'Tạm giữ'}
-                    </span>
-                    <span className="font-mono text-[18px] font-semibold text-accent-ink">
-                      {formatVnd(totalAmount)}
-                    </span>
-                  </div>
+                  {rules?.enabled ? (
+                    quote ? (
+                      <>
+                        {quote.items.map((item, i) => {
+                          const discount =
+                            item.base +
+                            item.fees.reduce((sum, f) => sum + f.amount, 0) -
+                            item.total;
+                          return (
+                            <div key={i} className="border-t border-hairline pt-2 tabular-nums">
+                              <div className="flex justify-between">
+                                <strong>Ca {i + 1} · Giá gốc</strong>
+                                <span>{formatVnd(item.base)}</span>
+                              </div>
+                              {item.fees.map((f) => (
+                                <div className="flex justify-between" key={f.label}>
+                                  {f.label}
+                                  <span>+{formatVnd(f.amount)}</span>
+                                </div>
+                              ))}
+                              {discount > 0 && (
+                                <div className="flex justify-between">
+                                  Ưu đãi<span>−{formatVnd(discount)}</span>
+                                </div>
+                              )}
+                              {quote.scheduled && (
+                                <p>
+                                  Cọc {formatVnd(item.deposit)} · Còn lại{' '}
+                                  {formatVnd(item.total - item.deposit)}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                        <div className="flex justify-between border-t border-hairline pt-3 text-base font-semibold">
+                          Tổng cộng<span>{formatVnd(quote.total)}</span>
+                        </div>
+                        {quote.scheduled ? (
+                          <>
+                            <p>
+                              Cọc qua {depositProvider === 'PAYOS' ? 'QR payOS' : 'ví'} trong{' '}
+                              {rules.depositMinutes} phút ·{' '}
+                              <strong>{formatVnd(quote.deposit)}</strong>
+                            </p>
+                            <p>Còn lại {formatVnd(quote.remaining)}</p>
+                            <p>
+                              Đã có người nhận và hủy trước giờ hẹn dưới 5 giờ có thể mất 50–100%
+                              cọc.
+                            </p>
+                          </>
+                        ) : paymentProvider === 'CASH' ? (
+                          <label className="block">
+                            <input
+                              type="checkbox"
+                              checked={debtConsent}
+                              onChange={(e) => setDebtConsent(e.target.checked)}
+                            />{' '}
+                            Tôi đồng ý để hệ thống trừ phí vắng mặt từ ví khi quản trị viên duyệt
+                            (10% giá gốc theo hạn mức). Nếu chưa trả đủ phí, tôi cần thanh toán
+                            trước khi đặt đơn mới.
+                          </label>
+                        ) : (
+                          <p>Thanh toán ngay {formatVnd(quote.initial)}</p>
+                        )}
+                      </>
+                    ) : submittingBooking ? (
+                      'Đang tải báo giá…'
+                    ) : null
+                  ) : (
+                    <div className="flex justify-between border-t border-hairline pt-3">
+                      <span className="font-medium text-ink">
+                        {paymentProvider === 'CASH' ? 'Thu khi xong ca' : 'Tạm giữ'}
+                      </span>
+                      <span className="font-mono text-[18px] font-semibold text-accent-ink">
+                        {formatVnd(totalAmount)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 {paymentError && (
@@ -1120,6 +1286,17 @@ export function BookingPage() {
                     className="mt-4 rounded-[10px] border border-red-200 bg-red-50 px-3.5 py-3 text-[13px] leading-[1.5] text-red-700"
                   >
                     {paymentError}
+                    {rules?.enabled && (
+                      <p>
+                        <Link className="underline" to="/bookings">
+                          Kiểm tra đơn đang chờ
+                        </Link>{' '}
+                        ·{' '}
+                        <Link className="underline" to="/wallet">
+                          Nạp ví hoặc trả nợ
+                        </Link>
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -1134,8 +1311,8 @@ export function BookingPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => void confirmWalletPayment()}
-                    disabled={submittingBooking}
+                    onClick={() => void confirmBooking()}
+                    disabled={submittingBooking || (rules?.enabled && !quote)}
                     className="h-11 rounded-[9px] bg-accent text-[14px] font-semibold text-white disabled:opacity-60"
                   >
                     {submittingBooking ? 'Đang xử lý...' : 'Xác nhận đặt lịch'}

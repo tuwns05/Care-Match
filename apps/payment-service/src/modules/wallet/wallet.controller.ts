@@ -1,3 +1,6 @@
+import { CollectionsService } from './collections.service';
+import { OutcomesService } from './outcomes.service';
+import { ChooseRefund, PayDebt, Reconcile } from './dto/collections.dto';
 import { PayoutService, Complaint, Resolution } from './payout.service';
 import { ParseUUIDPipe } from '@nestjs/common';
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
@@ -20,7 +23,51 @@ export class WalletController {
   constructor(
     private readonly walletService: WalletService,
     private payouts: PayoutService,
+    private collections: CollectionsService,
+    private outcomes: OutcomesService,
   ) {}
+  @Roles(Role.CUSTOMER)
+  @Get('debts')
+  debts(@CurrentUser('sub') customer: string) {
+    return this.outcomes.debts(customer);
+  }
+
+  @Roles(Role.CUSTOMER)
+  @Post('debts/:id')
+  payDebt(
+    @CurrentUser('sub') customer: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: PayDebt,
+  ) {
+    return this.collections.payDebt(customer, id, dto);
+  }
+
+  @Roles(Role.CUSTOMER, Role.ADMIN)
+  @Get('refunds')
+  refunds(@CurrentUser() user: JwtUserPayload) {
+    return this.outcomes.refunds(user.role === Role.ADMIN ? undefined : user.sub);
+  }
+
+  @Roles(Role.CUSTOMER)
+  @Post('refunds/:id/choose')
+  choose(
+    @CurrentUser('sub') customer: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ChooseRefund,
+  ) {
+    return this.outcomes.choose(customer, id, dto);
+  }
+
+  @Roles(Role.ADMIN)
+  @Post('refunds/:id')
+  reconcile(
+    @CurrentUser('sub') admin: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: Reconcile,
+  ) {
+    return this.outcomes.reconcile(admin, id, dto.reference.trim());
+  }
+
   @Roles(Role.CUSTOMER)
   @Get('claims')
   claims(@CurrentUser('sub') customer: string) {
@@ -93,8 +140,10 @@ export class WalletController {
   @Public()
   @Post('deposit/webhook/payos')
   @ApiOperation({ summary: 'Nhận webhook thanh toán PayOS để cộng tiền tự động vào ví' })
-  handlePayosWebhook(@Body() payload: Record<string, unknown>) {
-    return this.walletService.handlePayosWebhook(payload);
+  async handlePayosWebhook(@Body() payload: Record<string, unknown>) {
+    return (
+      (await this.collections.webhook(payload)) ?? this.walletService.handlePayosWebhook(payload)
+    );
   }
 
   @Roles(Role.CAREGIVER)

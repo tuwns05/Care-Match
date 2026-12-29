@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import {
   IsArray,
+  IsOptional,
   ArrayMinSize,
   ArrayMaxSize,
   ValidateNested,
@@ -16,11 +17,14 @@ import { AppException } from '@app/common';
 import { WalletEntity as Wallet } from './entities/wallet.entity';
 import { WalletTransactionEntity as Entry } from './entities/wallet-transaction.entity';
 import { PaymentEntity as Payment } from '../payments/entities/payment.entity';
-import { missing, net, split } from './ledger.policy';
+import { missing, split } from './ledger.policy';
 
-export const platformId = '00000000-0000-0000-0000-000000000001';
+import { lock, platformId, post } from './wallet-posting';
+export { lock, platformId, post } from './wallet-posting';
+import { settleFunds } from './booking-refunds';
 export class Quote {
   @IsUUID() bookingId: string;
+  @IsOptional() @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) deposit?: number;
   @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) gross: number;
   @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) discount: number;
 }
@@ -37,27 +41,18 @@ export class Commitments {
 export class CloseBooking extends Quote {
   @IsUUID() caregiverId: string;
   @IsUUID() customerId: string;
-  @IsIn(['WALLET', 'CASH']) provider: 'WALLET' | 'CASH';
+  @IsIn(['WALLET', 'CASH', 'PAYOS']) provider: 'WALLET' | 'CASH' | 'PAYOS';
   @IsIn(['fee', 'complete']) kind: 'fee' | 'complete';
   @IsInt() @Min(0) @Max(Number.MAX_SAFE_INTEGER) original: number;
 }
 
-export async function lock(m: EntityManager, userId: string) {
-  await m
-    .createQueryBuilder()
-    .insert()
-    .into(Wallet)
-    .values({ userId, balance: '0', currency: 'VND' })
-    .orIgnore()
-    .execute();
-  return m.findOneOrFail(Wallet, { where: { userId }, lock: { mode: 'pessimistic_write' } });
-}
 export async function obligations(m: EntityManager, user: string) {
   const [r] = await m.query(
     `SELECT
  (SELECT coalesce(sum(held),0) FROM payout_windows WHERE caregiver_id=$1 AND status='waiting') AS waiting,
  (SELECT coalesce(sum(held),0) FROM payout_windows WHERE caregiver_id=$1 AND status='disputed') AS disputed,
- (SELECT coalesce(sum(customer_due),0) FROM booking_accounts WHERE customer_id=$1 AND customer_due>0) AS due,
+ (SELECT coalesce(sum(customer_due),0) FROM booking_accounts WHERE customer_id=$1 AND customer_due>0)
+ + (SELECT coalesce(sum(due),0) FROM booking_outcomes WHERE customer_id=$1 AND due>0) AS due,
  (SELECT coalesce(sum(customer_due),0) FROM booking_accounts WHERE caregiver_id=$1 AND customer_due>0) AS pending,
  (SELECT coalesce(sum(fee),0) FROM cash_commitments WHERE caregiver_id=$1) AS reserved`,
     [user],
@@ -69,34 +64,6 @@ export async function obligations(m: EntityManager, user: string) {
     pendingFees: Number(r.pending),
     committedFees: Number(r.reserved),
   };
-}
-
-export async function post(
-  m: EntityManager,
-  w: Wallet,
-  delta: number,
-  reference: string,
-  description: string,
-  type: Entry['type'],
-) {
-  if (delta === 0) return;
-  const old = w.balance;
-  const next = net(Number(old), Number(w.debt), delta);
-  w.balance = String(next.balance);
-  w.debt = String(next.debt);
-  await m.save(w);
-  await m.insert(Entry, {
-    userId: w.userId,
-    amount: String(Math.abs(delta)),
-    reference,
-    balanceBefore: old,
-    balanceAfter: w.balance,
-    metadata: { debt: next.debt, delta },
-    description,
-    type,
-    status: 'COMPLETED',
-    provider: 'INTERNAL',
-  });
 }
 
 // Deposits are applied to debt while the caller still holds the wallet row lock.
@@ -151,7 +118,7 @@ export class BookingLedger {
       throw new AppException(
         409,
         'CUSTOMER_DEBT',
-        'Vui lòng nạp ' + customerDue + 'đ để trả phí hủy trước khi đặt lịch',
+        'Vui lòng thanh toán ' + customerDue + 'đ còn nợ trong ví trước khi đặt lịch',
       );
     return { allowed: true };
   }
@@ -170,7 +137,9 @@ export class BookingLedger {
         'SELECT coalesce(sum(fee),0) AS fee FROM cash_commitments WHERE caregiver_id=$1 AND NOT (booking_id=ANY($2::uuid[]))',
         [w.userId, ids],
       );
-      const fees = dto.quotes.map((q) => Math.max(0, split(q.gross, q.discount).platform));
+      const fees = dto.quotes.map((q) =>
+        Math.max(0, split(q.gross, q.discount).platform - (q.deposit ?? 0)),
+      );
       const shortfall = missing(
         Number(w.balance),
         Number(w.debt),
@@ -181,7 +150,7 @@ export class BookingLedger {
       for (const [index, id] of ids.entries()) {
         const inserted = await m.query(
           `INSERT INTO cash_commitments(booking_id,caregiver_id,fee)
- SELECT $1,$2,$3 WHERE NOT EXISTS (SELECT 1 FROM booking_accounts WHERE booking_id=$1)
+ SELECT $1,$2,$3 WHERE NOT EXISTS (SELECT 1 FROM booking_accounts WHERE booking_id=$1) AND NOT EXISTS (SELECT 1 FROM booking_outcomes WHERE booking_id=$1)
  ON CONFLICT(booking_id) DO UPDATE SET fee=excluded.fee WHERE cash_commitments.caregiver_id=excluded.caregiver_id RETURNING booking_id`,
           [id, w.userId, fees[index]],
         );
@@ -225,7 +194,11 @@ export class BookingLedger {
       const bill =
         kind === 'fee' ? { charge: fee, earnings: fee, platform: 0 } : split(gross, dto.discount);
       const { charge, earnings } = bill;
-      const reserved = provider === 'WALLET' ? Math.max(0, dto.original - dto.discount) : 0;
+      const v2 = dto.deposit != null;
+      if ((v2 && kind !== 'complete') || (!v2 && provider === 'PAYOS'))
+        throw new AppException(409, 'CHARGE_CONFLICT', 'Phương thức quyết toán không hợp lệ');
+      if (v2) await settleFunds(m, dto, charge);
+      const reserved = !v2 && provider === 'WALLET' ? Math.max(0, dto.original - dto.discount) : 0;
       if (reserved) {
         const hold = await m.findOne(Entry, {
           where: { reference: 'WALLET-PAY-' + id, userId: customerId, status: 'PENDING' },
@@ -257,7 +230,10 @@ export class BookingLedger {
           id,
         ]);
       }
-      const delta = earnings - due - (provider === 'CASH' && kind === 'complete' ? charge : 0);
+      const delta =
+        earnings -
+        due -
+        (provider === 'CASH' && kind === 'complete' ? Math.max(0, charge - (dto.deposit ?? 0)) : 0);
       if (
         kind === 'complete' &&
         provider === 'CASH' &&

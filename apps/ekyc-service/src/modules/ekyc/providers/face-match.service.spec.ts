@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { FaceMatchService, followsTurns } from './face-match.service';
+import { FaceMatchService, followsTurns, decideScan } from './face-match.service';
 
 describe('FaceMatchService', () => {
   const service = new FaceMatchService();
@@ -39,5 +39,25 @@ describe('FaceMatchService', () => {
     const differentPerson = service.classifyDistance(0.5086);
     expect(differentPerson.outcome).toBe('MISMATCH');
     expect(differentPerson.similarityScore).toBeLessThan(0.6);
+  });
+});
+
+describe('passive presentation attack checks', () => {
+  const ok = [0.94, 0.94, 0.95],
+    still = [0, 0.01, -0.02];
+  it('accepts steady frontal images only when the model is confident', () => {
+    expect(decideScan(ok, still, 'passive').result).toBe('match');
+    expect(decideScan([0.8, 0.8, 0.8], still, 'passive').result).toBe('step-up');
+    expect(decideScan(ok, [0, 0.27, 0.02], 'passive').result).toBe('step-up');
+  });
+  it('keeps PAD mandatory for a correctly ordered extra challenge', () => {
+    const left = [0, 0.22, -0.23];
+    expect(decideScan(ok, left, 'left').result).toBe('match');
+    expect(decideScan(ok, left, 'right').result).toBe('step-up');
+    expect(decideScan([0.1, 0.2, 0.1], left, 'left').result).toBe('step-up');
+  });
+  it('fails closed if the model response is invalid', () => {
+    for (const scores of [[], [1, 1], [1, NaN, 1], [1.1, 0.91, 0.9]])
+      expect(decideScan(scores, still, 'passive').result).toBe('unavailable');
   });
 });

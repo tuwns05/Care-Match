@@ -1,3 +1,4 @@
+import { haversineDistanceMeters } from '../matching/scoring/scoring';
 import { Injectable } from '@nestjs/common';
 import { AppException } from '@app/common';
 import { BookingStatus as S } from '@app/contracts';
@@ -70,6 +71,13 @@ export class JourneyService {
       const now = Date.now();
       if (now < d.from || expiredDeparture(d, now) || now >= +b.endTime) throw unavailable();
       d.started = now;
+      if (b.billing && b.serviceLat != null && b.serviceLon != null)
+        b.billing.departureMeters = haversineDistanceMeters(
+          w.lat,
+          w.lon,
+          b.serviceLat,
+          b.serviceLon,
+        );
       await m.save(Booking, b);
       return { started: now };
     });
@@ -126,6 +134,17 @@ export class JourneyService {
         const d = b?.dispatch?.instant?.departure;
         if (!b || !d?.started || !b.caregiverId || (d.check ?? 0) > Date.now()) return;
         const p = await this.location(m, b, d.started);
+        if (
+          p &&
+          b.billing?.departureMeters != null &&
+          !b.billing.movedAt &&
+          b.serviceLat != null &&
+          b.serviceLon != null &&
+          b.billing.departureMeters -
+            haversineDistanceMeters(p.lat, p.lon, b.serviceLat, b.serviceLon) >=
+            100
+        )
+          b.billing.movedAt = p.at;
         const trip = p ? (await route(p, b)).trip : null;
         const now = Date.now();
         d.check = now + 15000;

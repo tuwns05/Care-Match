@@ -144,7 +144,8 @@ export function ShiftPanel({
       {label}
     </button>
   );
-  if (!b.grossAmount || !['CASH', 'WALLET'].includes(b.paymentProvider ?? '')) return null;
+  if (!b.grossAmount || (!b.billing && !['CASH', 'WALLET'].includes(b.paymentProvider ?? '')))
+    return null;
   if (!customer && b.status === 'CONFIRMED' && Date.now() >= Date.parse(b.startTime) - 1800000)
     return (
       <details className={box}>

@@ -3,6 +3,8 @@ import { BookingStatus as S } from '@app/contracts';
 import { Type } from 'class-transformer';
 import {
   IsInt,
+  IsIn,
+  Matches,
   IsUUID,
   ArrayMaxSize,
   IsArray,
@@ -21,7 +23,31 @@ class HourLimit {
   @IsInt() @Min(0) @Max(24) minDuration: number;
   @IsInt() @Min(1) @Max(24) hours: number;
 }
+class Surcharge {
+  @IsIn(['INSTANT', 'NIGHT', 'WEEKEND', 'HOLIDAY']) kind:
+    'INSTANT' | 'NIGHT' | 'WEEKEND' | 'HOLIDAY';
+  @IsBoolean() enabled: boolean;
+  @IsBoolean() percent: boolean;
+  @IsInt() @Min(0) @Max(10000000) value: number;
+  @IsInt() @Min(0) @Max(1439) from: number;
+  @IsInt() @Min(0) @Max(1439) until: number;
+  @IsArray() @ArrayMaxSize(366) @Matches(/^\d{4}-\d{2}-\d{2}$/, { each: true }) dates: string[];
+}
 export class BookingRules {
+  @IsInt() @Min(1) @Max(60) depositMinutes = 15;
+  @IsArray()
+  @ArrayMaxSize(4)
+  @ValidateNested({ each: true })
+  @Type(() => Surcharge)
+  surcharges: Surcharge[] = (['INSTANT', 'NIGHT', 'WEEKEND', 'HOLIDAY'] as const).map((kind) => ({
+    kind,
+    enabled: false,
+    percent: true,
+    value: 0,
+    from: 1320,
+    until: 360,
+    dates: [],
+  }));
   @IsBoolean() enabled = true;
   @IsInt() @Min(1) @Max(366) days = 90;
   @IsInt() @Min(1) @Max(53) weeks = 12;

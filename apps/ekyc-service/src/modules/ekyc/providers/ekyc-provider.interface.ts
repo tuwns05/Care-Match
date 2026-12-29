@@ -4,14 +4,6 @@ import { FaceMatchResult } from './face-match.service';
 
 export const EKYC_PROVIDER_TOKEN = Symbol('EKYC_PROVIDER_TOKEN');
 
-export const REQUIRED_LIVENESS_CHALLENGES = [
-  'turn_right',
-  'turn_left',
-  'look_up',
-  'look_down',
-  'move_closer',
-] as const;
-
 export interface EkycVerifyInput {
   idNumber: string;
   fullName: string;
@@ -22,7 +14,7 @@ export interface EkycVerifyInput {
   frontImage: string;
   backImage: string;
   selfieImage: string;
-  livenessChallenges: string[];
+  livenessScore: number;
   ocrResult: CccdOcrResult;
   faceMatch: FaceMatchResult;
 }

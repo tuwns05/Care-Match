@@ -55,6 +55,53 @@ function setup() {
   return { service, row, state, schedules, payment, notify, candidates, manual };
 }
 describe('DispatchService', () => {
+  it('cannot convert an instant booking into a scheduled booking without collecting a deposit', async () => {
+    const { service, row, state } = setup();
+    Object.assign(row, { billing: { scheduled: false } });
+    Object.assign(state, { instant: { since: Date.now() - 90000, phase: 'choice', asap: true } });
+    await expect(
+      service.run(row.id, undefined, {
+        customer: 'customer',
+        dto: { action: 'schedule', startTime: new Date(Date.now() + 86400000).toISOString() },
+      }),
+    ).rejects.toThrow();
+  });
+  it('commits the full cancellation before refunding and leaves failed releases recoverable', async () => {
+    const rows = ['a', 'b'].map((id) => ({
+      id,
+      status: S.SEARCHING_CAREGIVER,
+      paymentStatus: 'HELD',
+      billing: { stage: 'DEPOSIT' },
+    }));
+    let committed = false;
+    const db = {
+      transaction: async (fn: (m: unknown) => Promise<unknown>) => {
+        const result = await fn({ find: async () => rows, save: jest.fn(), insert: jest.fn() });
+        committed = true;
+        return result;
+      },
+      manager: { update: jest.fn() },
+    };
+    const release = jest
+      .fn()
+      .mockImplementationOnce(async () => {
+        throw new Error('offline');
+      })
+      .mockImplementationOnce(async () => {
+        expect(committed).toBe(true);
+      });
+    const service = new DispatchService(
+      db as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { bookingFunds: release } as never,
+      {} as never,
+    );
+    await service.cancelSeries('a', 'customer', 'test');
+    expect(rows.every((r) => r.status === S.CANCELLED && r.billing.stage === 'CLOSED')).toBe(true);
+    expect(rows.map((r) => r.paymentStatus)).toEqual(['HELD', 'RELEASED']);
+  });
   it('moves from search to choice and a single extra wait before releasing funds', async () => {
     const { service, row, state, payment } = setup();
     Object.assign(state, {
@@ -123,7 +170,7 @@ describe('DispatchService', () => {
           .fn()
           .mockResolvedValueOnce([])
           .mockResolvedValueOnce([{ id: row.id }]),
-        transaction: (fn: Function) => fn(manager),
+        transaction: (fn: (arg: typeof manager) => unknown) => fn(manager),
       },
     });
     await service.sweepInstant();
@@ -157,7 +204,7 @@ describe('DispatchService', () => {
             .fn()
             .mockResolvedValueOnce([])
             .mockResolvedValueOnce([{ id: row.id }]),
-          transaction: (fn: Function) => fn(m),
+          transaction: (fn: (arg: typeof m) => unknown) => fn(m),
         },
       });
       await service.sweepInstant();

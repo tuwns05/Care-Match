@@ -1,29 +1,5 @@
 import { FaceLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
-import { useCallback, useEffect, useRef, useState } from 'react';
-
-export type LivenessChallengeId =
-  | 'turn_right'
-  | 'turn_left'
-  | 'look_up'
-  | 'look_down'
-  | 'move_closer';
-
-export interface LivenessChallengeStep {
-  id: LivenessChallengeId;
-  label: string;
-  instruction: string;
-}
-
-export const POSE_HOLD_MS = 3000;
-const GRACE_GAP_MS = 300;
-
-export const LIVENESS_SEQUENCE: LivenessChallengeStep[] = [
-  { id: 'turn_right', label: 'Quay phải', instruction: 'Quay đầu sang PHẢI và giữ 3s' },
-  { id: 'turn_left', label: 'Quay trái', instruction: 'Quay đầu sang TRÁI và giữ 3s' },
-  { id: 'look_up', label: 'Nhìn lên', instruction: 'Ngẩng mặt NHÌN LÊN và giữ 3s' },
-  { id: 'look_down', label: 'Nhìn xuống', instruction: 'Cúi mặt NHÌN XUỐNG và giữ 3s' },
-  { id: 'move_closer', label: 'Lại gần', instruction: 'Đưa mặt LẠI GẦN và giữ 3s' },
-];
+import { useEffect, useRef, useState } from 'react';
 
 interface FaceMetrics {
   yawRatio: number;
@@ -33,9 +9,7 @@ interface FaceMetrics {
   noseY: number;
 }
 
-function extractMetrics(
-  landmarks: Array<{ x: number; y: number; z: number }>,
-): FaceMetrics | null {
+function extractMetrics(landmarks: Array<{ x: number; y: number; z: number }>): FaceMetrics | null {
   const nose = landmarks[1];
   const rightEye = landmarks[33];
   const leftEye = landmarks[263];
@@ -78,378 +52,156 @@ function isNeutralFace(m: FaceMetrics): boolean {
   );
 }
 
-function isChallengeMatched(
-  challenge: LivenessChallengeId,
-  m: FaceMetrics,
-  baseline: FaceMetrics,
-): boolean {
-  switch (challenge) {
-    case 'turn_right':
-      return m.yawRatio - baseline.yawRatio <= -0.22 && m.yawRatio <= -0.18;
-    case 'turn_left':
-      return m.yawRatio - baseline.yawRatio >= 0.22 && m.yawRatio >= 0.18;
-    case 'look_up':
-      return m.pitchRatio - baseline.pitchRatio <= -0.07;
-    case 'look_down':
-      return m.pitchRatio - baseline.pitchRatio >= 0.07;
-    case 'move_closer':
-      return m.faceWidth >= baseline.faceWidth * 1.28 || m.faceWidth >= 0.38;
-  }
-}
-
-function playTone(ctx: AudioContext, freq: number, delaySec: number, durationSec: number): void {
-  const startAt = ctx.currentTime + delaySec;
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.type = 'sine';
-  osc.frequency.setValueAtTime(freq, startAt);
-
-  gain.gain.setValueAtTime(0.001, startAt);
-  gain.gain.exponentialRampToValueAtTime(0.22, startAt + 0.015);
-  gain.gain.exponentialRampToValueAtTime(0.001, startAt + durationSec);
-
-  osc.connect(gain);
-  gain.connect(ctx.destination);
-  osc.start(startAt);
-  osc.stop(startAt + durationSec + 0.02);
-}
-
-export function useFaceLiveness() {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const landmarkerRef = useRef<FaceLandmarker | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const rafRef = useRef<number | null>(null);
-
-  const neutralSamplesRef = useRef<FaceMetrics[]>([]);
-  const baselineRef = useRef<FaceMetrics | null>(null);
-  const neutralSelfieRef = useRef<string | null>(null);
-  const holdStartRef = useRef<number | null>(null);
-  const lastMatchedAtRef = useRef<number>(0);
-  const prevFrameRef = useRef<Uint8ClampedArray | null>(null);
-
-  const [cameraActive, setCameraActive] = useState(false);
-  const [modelStatus, setModelStatus] = useState<'idle' | 'loading' | 'ready' | 'fallback'>('idle');
-  const [isCalibrating, setIsCalibrating] = useState(true);
-  const [faceDetected, setFaceDetected] = useState(false);
-  const [poseAligned, setPoseAligned] = useState(false);
-  const [countdownSeconds, setCountdownSeconds] = useState<number | null>(null);
-  const [holdProgress, setHoldProgress] = useState(0);
-  const [completed, setCompleted] = useState<LivenessChallengeId[]>([]);
-  const [poseSnapshots, setPoseSnapshots] = useState<Partial<Record<LivenessChallengeId, string>>>(
-    {},
-  );
-  const [cameraError, setCameraError] = useState<string | null>(null);
-
-  const completedRef = useRef<LivenessChallengeId[]>([]);
-
+export type Challenge = { challenge: string; first: 'passive' | 'left' | 'right' };
+export function useFaceLiveness(
+  scan: Challenge,
+  onDone: (images: string[]) => void,
+  onCancel: () => void,
+) {
+  const video = useRef<HTMLVideoElement>(null);
+  const [hint, setHint] = useState('Đang mở camera…');
+  const [count, setCount] = useState(0);
+  const [error, setError] = useState('');
+  const done = useRef(onDone);
   useEffect(() => {
-    completedRef.current = completed;
-  }, [completed]);
-
-  const playCaptureBeep = useCallback((isFinal: boolean) => {
-    try {
-      const AudioCtor =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtor) return;
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new AudioCtor();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        void ctx.resume();
-      }
-      playTone(ctx, 880, 0, 0.14);
-      if (isFinal) {
-        playTone(ctx, 1175, 0.16, 0.18);
-      }
-    } catch {
-      // Ignore audio errors when browser restricts audio output
-    }
-  }, []);
-
-  const stopCamera = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (streamRef.current) {
-      for (const track of streamRef.current.getTracks()) {
-        track.stop();
-      }
-      streamRef.current = null;
-    }
-    setCameraActive(false);
-    setFaceDetected(false);
-    setPoseAligned(false);
-    setCountdownSeconds(null);
-    setHoldProgress(0);
-  }, []);
-
+    done.current = onDone;
+  }, [onDone]);
+  const cancel = useRef(onCancel);
   useEffect(() => {
-    return () => {
-      stopCamera();
-      landmarkerRef.current?.close();
-      landmarkerRef.current = null;
-      void audioCtxRef.current?.close().catch(() => undefined);
-      audioCtxRef.current = null;
-    };
-  }, [stopCamera]);
-
-  const ensureLandmarker = useCallback(async (): Promise<'ready' | 'fallback'> => {
-    if (landmarkerRef.current) return 'ready';
-    setModelStatus('loading');
-    try {
+    cancel.current = onCancel;
+  }, [onCancel]);
+  useEffect(() => {
+    let closed = false,
+      timer = 0,
+      stream: MediaStream | undefined,
+      model: FaceLandmarker | undefined;
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { willReadFrequently: true })!;
+    const images: string[] = [];
+    let held = 0,
+      last = -1,
+      baseline = 0;
+    function stop() {
+      if (closed) return;
+      closed = true;
+      window.clearTimeout(timer);
+      window.clearTimeout(expiry);
+      stream?.getTracks().forEach((t) => t.stop());
+      model?.close();
+      canvas.width = 0;
+    }
+    const expiry = window.setTimeout(() => {
+      stop();
+      setError('Lượt quét đã hết hạn. Hủy và mở lại camera.');
+    }, 115000);
+    function fail() {
+      stop();
+      setError('Không thể quét. Kiểm tra quyền camera, kết nối và thử lại.');
+    }
+    function tick() {
+      if (closed) return;
+      try {
+        const el = video.current;
+        timer = window.setTimeout(tick, 100);
+        if (!el || el.readyState < 2 || !el.videoWidth || el.currentTime === last || !model) return;
+        last = el.currentTime;
+        const now = performance.now();
+        const faces = model.detectForVideo(el, now).faceLandmarks;
+        const m = faces.length === 1 ? extractMetrics(faces[0]) : null;
+        const n = images.length;
+        const straight = scan.first === 'passive' || n === 0;
+        const left = (n === 1) === (scan.first === 'left');
+        let warning = '';
+        if (faces.length > 1) warning = 'Chỉ để một người trong khung hình';
+        else if (!m || Math.abs(m.noseX - 0.5) > 0.23 || Math.abs(m.noseY - 0.5) > 0.25)
+          warning = 'Đưa khuôn mặt vào giữa khung';
+        else if (m.faceWidth < 0.23) warning = 'Đưa camera gần hơn';
+        else if (m.faceWidth > 0.75 || faces[0][10].y < 0.03 || faces[0][152].y > 0.97)
+          warning = 'Đưa camera ra xa một chút';
+        else if (straight && !isNeutralFace(m)) warning = 'Nhìn thẳng vào camera';
+        else if (!straight && (m.yawRatio - baseline) * (left ? 1 : -1) < 0.22)
+          warning = left ? 'Quay nhẹ sang trái' : 'Quay nhẹ sang phải';
+        if (warning || !m) {
+          held = 0;
+          setHint(warning);
+          return;
+        }
+        const scale = Math.min(1, 480 / Math.max(el.videoWidth, el.videoHeight));
+        canvas.width = Math.round(el.videoWidth * scale);
+        canvas.height = Math.round(el.videoHeight * scale);
+        context.drawImage(el, 0, 0, canvas.width, canvas.height);
+        const patch = context.getImageData(
+          Math.floor(m.noseX * canvas.width) - 12,
+          Math.floor(m.noseY * canvas.height) - 12,
+          24,
+          24,
+        ).data;
+        let brightness = 0;
+        for (let i = 0; i < patch.length; i += 4)
+          brightness += (patch[i] + patch[i + 1] + patch[i + 2]) / 3;
+        brightness /= patch.length / 4;
+        if (brightness < 35 || brightness > 242) {
+          held = 0;
+          setHint(brightness < 35 ? 'Hãy đến nơi đủ sáng' : 'Tránh ánh sáng chiếu trực tiếp');
+          return;
+        }
+        setHint('Giữ yên một chút…');
+        if (!held) held = now;
+        if (now - held < 350) return;
+        const image = canvas.toDataURL('image/jpeg', 0.82);
+        if (images.includes(image)) return;
+        if (!n) baseline = m.yawRatio;
+        images.push(image);
+        held = 0;
+        setCount(images.length);
+        if (images.length === 3) {
+          stop();
+          done.current(images);
+        }
+      } catch {
+        fail();
+      }
+    }
+    async function open() {
       const vision = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
-      landmarkerRef.current = await FaceLandmarker.createFromOptions(vision, {
+      if (closed) return;
+      const detector = await FaceLandmarker.createFromOptions(vision, {
         baseOptions: { modelAssetPath: '/mediapipe/face_landmarker.task' },
         runningMode: 'VIDEO',
-        numFaces: 1,
+        numFaces: 2,
       });
-      setModelStatus('ready');
-      return 'ready';
-    } catch {
-      setModelStatus('fallback');
-      return 'fallback';
-    }
-  }, []);
-
-  const captureSelfieDataUrl = useCallback((): string | null => {
-    const video = videoRef.current;
-    if (!video || !video.videoWidth || !video.videoHeight) return null;
-    const maxDim = 1024;
-    const scale = Math.min(1, maxDim / Math.max(video.videoWidth, video.videoHeight));
-    const w = Math.max(1, Math.round(video.videoWidth * scale));
-    const h = Math.max(1, Math.round(video.videoHeight * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.drawImage(video, 0, 0, w, h);
-    return canvas.toDataURL('image/jpeg', 0.88);
-  }, []);
-
-  const startDetectionLoop = useCallback(
-    (mode: 'ready' | 'fallback', onAllCompleted: (selfieDataUrl: string) => void) => {
-      const canvas = document.createElement('canvas');
-      canvas.width = 160;
-      canvas.height = 120;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      let lastVideoTime = -1;
-
-      const advanceChallenge = (challenge: LivenessChallengeId) => {
-        const snapshot = captureSelfieDataUrl();
-        if (snapshot) {
-          setPoseSnapshots((prev) => ({ ...prev, [challenge]: snapshot }));
-        }
-        const next = [...completedRef.current, challenge];
-        completedRef.current = next;
-        setCompleted(next);
-        holdStartRef.current = null;
-        setPoseAligned(false);
-        setCountdownSeconds(null);
-        setHoldProgress(0);
-
-        const isFinal = next.length === LIVENESS_SEQUENCE.length;
-        playCaptureBeep(isFinal);
-
-        if (isFinal) {
-          const finalSelfie = neutralSelfieRef.current || snapshot || captureSelfieDataUrl();
-          if (finalSelfie) {
-            onAllCompleted(finalSelfie);
-          }
-          return true;
-        }
-        return false;
-      };
-
-      const tick = () => {
-        const video = videoRef.current;
-        if (!video || !streamRef.current) return;
-
-        if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
-          lastVideoTime = video.currentTime;
-          const now = performance.now();
-          const currentIdx = completedRef.current.length;
-
-          if (currentIdx < LIVENESS_SEQUENCE.length) {
-            const currentChallenge = LIVENESS_SEQUENCE[currentIdx].id;
-
-            if (mode === 'ready' && landmarkerRef.current) {
-              const res = landmarkerRef.current.detectForVideo(video, now);
-              const lm = res.faceLandmarks?.[0];
-              const metrics = lm ? extractMetrics(lm) : null;
-              setFaceDetected(Boolean(metrics));
-
-              if (!metrics) {
-                if (holdStartRef.current !== null && now - lastMatchedAtRef.current > GRACE_GAP_MS) {
-                  holdStartRef.current = null;
-                  setPoseAligned(false);
-                  setCountdownSeconds(null);
-                  setHoldProgress(0);
-                }
-              } else if (!baselineRef.current) {
-                if (isNeutralFace(metrics)) {
-                  neutralSamplesRef.current.push(metrics);
-                  if (neutralSamplesRef.current.length >= 6) {
-                    const samples = neutralSamplesRef.current;
-                    const count = samples.length;
-                    baselineRef.current = {
-                      yawRatio: samples.reduce((s, x) => s + x.yawRatio, 0) / count,
-                      pitchRatio: samples.reduce((s, x) => s + x.pitchRatio, 0) / count,
-                      faceWidth: samples.reduce((s, x) => s + x.faceWidth, 0) / count,
-                      noseX: samples.reduce((s, x) => s + x.noseX, 0) / count,
-                      noseY: samples.reduce((s, x) => s + x.noseY, 0) / count,
-                    };
-                    neutralSelfieRef.current = captureSelfieDataUrl();
-                    setIsCalibrating(false);
-                  }
-                } else {
-                  neutralSamplesRef.current = [];
-                }
-              } else if (isChallengeMatched(currentChallenge, metrics, baselineRef.current)) {
-                lastMatchedAtRef.current = now;
-                if (holdStartRef.current === null) {
-                  holdStartRef.current = now;
-                }
-                const elapsed = now - holdStartRef.current;
-                setPoseAligned(true);
-                setCountdownSeconds(Math.max(1, Math.ceil((POSE_HOLD_MS - elapsed) / 1000)));
-                setHoldProgress(Math.min(100, Math.round((elapsed / POSE_HOLD_MS) * 100)));
-
-                if (elapsed >= POSE_HOLD_MS && advanceChallenge(currentChallenge)) {
-                  return;
-                }
-              } else if (
-                holdStartRef.current !== null &&
-                now - lastMatchedAtRef.current > GRACE_GAP_MS
-              ) {
-                holdStartRef.current = null;
-                setPoseAligned(false);
-                setCountdownSeconds(null);
-                setHoldProgress(0);
-              }
-            } else if (ctx) {
-              setIsCalibrating(false);
-              setFaceDetected(true);
-              if (!neutralSelfieRef.current) {
-                neutralSelfieRef.current = captureSelfieDataUrl();
-              }
-              ctx.drawImage(video, 0, 0, 160, 120);
-              const frame = ctx.getImageData(0, 0, 160, 120).data;
-              if (prevFrameRef.current) {
-                let diffSum = 0;
-                for (let i = 0; i < frame.length; i += 16) {
-                  diffSum += Math.abs(frame[i] - prevFrameRef.current[i]);
-                }
-                const avgDiff = diffSum / (frame.length / 16);
-                if (avgDiff > 4 || holdStartRef.current !== null) {
-                  if (holdStartRef.current === null) {
-                    holdStartRef.current = now;
-                  }
-                  const elapsed = now - holdStartRef.current;
-                  setPoseAligned(true);
-                  setCountdownSeconds(Math.max(1, Math.ceil((POSE_HOLD_MS - elapsed) / 1000)));
-                  setHoldProgress(Math.min(100, Math.round((elapsed / POSE_HOLD_MS) * 100)));
-                  if (elapsed >= POSE_HOLD_MS && advanceChallenge(currentChallenge)) {
-                    return;
-                  }
-                }
-              }
-              prevFrameRef.current = new Uint8ClampedArray(frame);
-            }
-          }
-        }
-
-        rafRef.current = requestAnimationFrame(tick);
-      };
-
-      rafRef.current = requestAnimationFrame(tick);
-    },
-    [captureSelfieDataUrl, playCaptureBeep],
-  );
-
-  const startSession = useCallback(
-    async (onAllCompleted: (selfieDataUrl: string) => void) => {
-      setCameraError(null);
-      stopCamera();
-
-      // Unlock Web Audio context inside the user click gesture
-      try {
-        const AudioCtor =
-          window.AudioContext ||
-          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-        if (AudioCtor) {
-          if (!audioCtxRef.current) {
-            audioCtxRef.current = new AudioCtor();
-          }
-          if (audioCtxRef.current.state === 'suspended') {
-            void audioCtxRef.current.resume();
-          }
-        }
-      } catch {
-        // Ignore audio unlock error
-      }
-
-      neutralSamplesRef.current = [];
-      baselineRef.current = null;
-      neutralSelfieRef.current = null;
-      holdStartRef.current = null;
-      lastMatchedAtRef.current = 0;
-      prevFrameRef.current = null;
-      completedRef.current = [];
-      setCompleted([]);
-      setPoseSnapshots({});
-      setIsCalibrating(true);
-      setPoseAligned(false);
-      setCountdownSeconds(null);
-      setHoldProgress(0);
-
-      if (!navigator.mediaDevices?.getUserMedia) {
-        setCameraError('Trình duyệt không hỗ trợ camera');
+      if (closed) {
+        detector.close();
         return;
       }
-
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-          audio: false,
-        });
-        streamRef.current = stream;
-        setCameraActive(true);
-        const mode = await ensureLandmarker();
-        requestAnimationFrame(() => {
-          if (videoRef.current) {
-            videoRef.current.srcObject = stream;
-          }
-          startDetectionLoop(mode, onAllCompleted);
-        });
-      } catch {
-        setCameraError('Không thể mở camera, vui lòng cấp quyền truy cập');
+      model = detector;
+      const camera = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      if (closed || !video.current) {
+        camera.getTracks().forEach((t) => t.stop());
+        return;
       }
-    },
-    [ensureLandmarker, startDetectionLoop, stopCamera],
-  );
-
-  const currentStep =
-    completed.length < LIVENESS_SEQUENCE.length ? LIVENESS_SEQUENCE[completed.length] : null;
-
-  return {
-    videoRef,
-    cameraActive,
-    modelStatus,
-    isCalibrating,
-    faceDetected,
-    poseAligned,
-    countdownSeconds,
-    holdProgress,
-    completed,
-    poseSnapshots,
-    currentStep,
-    cameraError,
-    startSession,
-    stopCamera,
-  };
+      stream = camera;
+      video.current.srcObject = camera;
+      await video.current.play();
+      tick();
+    }
+    const hide = () => {
+      if (document.hidden && !closed) {
+        stop();
+        cancel.current();
+      }
+    };
+    document.addEventListener('visibilitychange', hide);
+    void open().catch(() => {
+      if (!closed) fail();
+    });
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, [scan]);
+  return { video, hint, count, error };
 }
