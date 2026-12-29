@@ -4,6 +4,7 @@ import { BaseEntity } from '@app/database';
 
 @Entity({ name: 'schedules' })
 export class ScheduleEntity extends BaseEntity {
+  @Column({ default: false }) instant: boolean;
   @Column({ name: 'caregiver_id', type: 'uuid' })
   caregiverId: string;
 
@@ -23,6 +24,12 @@ export class ScheduleEntity extends BaseEntity {
     default: ScheduleStatus.AVAILABLE,
   })
   status: ScheduleStatus;
+
+  @Column({ name: 'booked_start', type: 'timestamptz', nullable: true })
+  bookedStart: Date | null;
+
+  @Column({ name: 'booked_end', type: 'timestamptz', nullable: true })
+  bookedEnd: Date | null;
 
   @Column({ name: 'booking_id', type: 'uuid', nullable: true })
   bookingId: string | null;

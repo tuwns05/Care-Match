@@ -1,6 +1,8 @@
+import { OnlinePanel, stopOnline } from '../pages/caregiver/OnlinePanel';
 import {
   BriefcaseMedical,
   CalendarClock,
+  CalendarDays,
   Lock,
   LogOut,
   UserCircle2,
@@ -10,19 +12,19 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ekycApi } from '../api/ekyc.api';
 import { profileApi } from '../api/profile.api';
-import { schedulesApi } from '../api/schedules.api';
 import { BrandMark } from '../components/BrandMark';
 import { StatusDot } from '../components/StatusDot';
 import { useAuth } from '../contexts/AuthContext';
 import { isMedicalSpecialty, type CaregiverProfile, type EkycStatus } from '../types';
 
 const CAREGIVER_LINKS = [
-  { to: '/caregiver/bookings', label: 'Ca rảnh & Nhận ca', icon: CalendarClock, gated: true },
+  { to: '/caregiver/bookings', label: 'Ca của tôi', icon: CalendarClock, gated: true },
+  { to: '/caregiver/scheduled', label: 'Đơn đặt trước', icon: CalendarDays, gated: true },
   { to: '/caregiver/profile', label: 'Hồ sơ nghề', icon: BriefcaseMedical, gated: false },
   { to: '/caregiver/wallet', label: 'Thu nhập & Ví', icon: WalletCards, gated: true },
 ];
 
-const GATED_PATHS = new Set(['/caregiver/bookings', '/caregiver/wallet']);
+const GATED_PATHS = new Set(['/caregiver/scheduled', '/caregiver/bookings', '/caregiver/wallet']);
 
 export interface CaregiverShellContext {
   refreshReadiness: () => void;
@@ -45,7 +47,6 @@ interface OnboardingState {
 function deriveOnboardingState(
   ekycStatus: EkycStatus,
   profile: CaregiverProfile | null,
-  availableCount: number,
 ): OnboardingState {
   if (ekycStatus !== 'VERIFIED') {
     return {
@@ -89,28 +90,15 @@ function deriveOnboardingState(
     };
   }
 
-  if (availableCount > 0) {
-    return {
-      loading: false,
-      ekycStatus,
-      profile,
-      canAccessWork: true,
-      nextRequiredRoute: null,
-      badgeStatus: 'AVAILABLE',
-      badgeLabel: 'Sẵn sàng nhận ca',
-      badgeMeta: `${availableCount} ca trống`,
-    };
-  }
-
   return {
     loading: false,
     ekycStatus,
     profile,
     canAccessWork: true,
     nextRequiredRoute: null,
-    badgeStatus: 'PENDING',
-    badgeLabel: 'Chưa khai ca rảnh',
-    badgeMeta: '0 ca trống',
+    badgeStatus: 'AVAILABLE',
+    badgeLabel: 'Sẵn sàng nhận ca',
+    badgeMeta: '',
   };
 }
 
@@ -131,26 +119,17 @@ export function CaregiverShell() {
 
   const refreshReadiness = useCallback(() => {
     let active = true;
-    const nowIso = new Date().toISOString();
+    Promise.allSettled([ekycApi.getMe(), profileApi.getMyCaregiverProfile()]).then(
+      ([ekycRes, profileRes]) => {
+        if (!active) return;
 
-    Promise.allSettled([
-      ekycApi.getMe(),
-      profileApi.getMyCaregiverProfile(),
-      schedulesApi.listMine({ from: nowIso }),
-    ]).then(([ekycRes, profileRes, schedulesRes]) => {
-      if (!active) return;
-
-      const ekycStatus: EkycStatus =
-        ekycRes.status === 'fulfilled' ? ekycRes.value.status : 'UNVERIFIED';
-      const profile: CaregiverProfile | null =
-        profileRes.status === 'fulfilled' ? profileRes.value : null;
-      const availableCount =
-        schedulesRes.status === 'fulfilled'
-          ? schedulesRes.value.items.filter((slot) => slot.status === 'AVAILABLE').length
-          : 0;
-
-      setState(deriveOnboardingState(ekycStatus, profile, availableCount));
-    });
+        const ekycStatus: EkycStatus =
+          ekycRes.status === 'fulfilled' ? ekycRes.value.status : 'UNVERIFIED';
+        const profile: CaregiverProfile | null =
+          profileRes.status === 'fulfilled' ? profileRes.value : null;
+        setState(deriveOnboardingState(ekycStatus, profile));
+      },
+    );
 
     return () => {
       active = false;
@@ -162,6 +141,7 @@ export function CaregiverShell() {
   }, [refreshReadiness]);
 
   const handleLogout = async () => {
+    if (user) await stopOnline(user.id);
     await logout();
     navigate('/login');
   };
@@ -178,11 +158,7 @@ export function CaregiverShell() {
     return <Navigate to="/ekyc" replace />;
   }
 
-  if (
-    !state.canAccessWork &&
-    GATED_PATHS.has(location.pathname) &&
-    state.nextRequiredRoute
-  ) {
+  if (!state.canAccessWork && GATED_PATHS.has(location.pathname) && state.nextRequiredRoute) {
     return <Navigate to={state.nextRequiredRoute} replace />;
   }
 
@@ -191,7 +167,11 @@ export function CaregiverShell() {
       <aside className="hidden border-r border-hairline bg-page md:sticky md:top-0 md:flex md:h-screen md:w-[248px] md:shrink-0 md:flex-col md:overflow-y-auto">
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-hairline px-5">
           <Link
-            to={state.canAccessWork ? '/caregiver/bookings' : state.nextRequiredRoute || '/caregiver/profile'}
+            to={
+              state.canAccessWork
+                ? '/caregiver/bookings'
+                : state.nextRequiredRoute || '/caregiver/profile'
+            }
             className="inline-flex items-center"
           >
             <BrandMark />
@@ -290,7 +270,11 @@ export function CaregiverShell() {
 
       <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-hairline bg-page px-4 md:hidden">
         <Link
-          to={state.canAccessWork ? '/caregiver/bookings' : state.nextRequiredRoute || '/caregiver/profile'}
+          to={
+            state.canAccessWork
+              ? '/caregiver/bookings'
+              : state.nextRequiredRoute || '/caregiver/profile'
+          }
           className="inline-flex items-center gap-2.5"
         >
           <BrandMark />
@@ -310,6 +294,7 @@ export function CaregiverShell() {
 
       <main className="min-w-0 flex-1 px-4 pt-6 pb-24 sm:px-6 md:px-8 md:py-8">
         <div className="mx-auto max-w-[1320px]">
+          {user && state.canAccessWork && <OnlinePanel key={user.id} id={user.id} />}
           {state.loading && GATED_PATHS.has(location.pathname) ? (
             <p className="py-12 text-[14px] text-ink-muted">Đang kiểm tra trạng thái xác minh</p>
           ) : (
@@ -331,7 +316,7 @@ export function CaregiverShell() {
         aria-label="Điều hướng nhân viên di động"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-hairline bg-page/95 pb-safe backdrop-blur-xs md:hidden"
       >
-        <div className="grid grid-cols-3 gap-1 px-2 pt-2">
+        <div className="grid grid-cols-4 gap-1 px-2 pt-2">
           {CAREGIVER_LINKS.map((item) => {
             const locked = item.gated && !state.canAccessWork;
             if (locked) {

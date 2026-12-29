@@ -56,7 +56,9 @@ export class QdrantMatching implements MatchingPort {
           serviceLon: request.serviceLon,
           maxRadiusKm: request.maxRadiusKm,
         },
-        QDRANT_SEARCH_LIMIT,
+        request.allCandidates
+          ? Math.max(QDRANT_SEARCH_LIMIT, request.availableCaregiverIds.length)
+          : QDRANT_SEARCH_LIMIT,
       );
 
       const candidates: MatchCandidate[] = hits.map((hit) => {
@@ -86,7 +88,7 @@ export class QdrantMatching implements MatchingPort {
 
       return {
         mode: MatchMode.QDRANT,
-        candidates: candidates.slice(0, TOP_K_CANDIDATES),
+        candidates: request.allCandidates ? candidates : candidates.slice(0, TOP_K_CANDIDATES),
       };
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
@@ -95,7 +97,9 @@ export class QdrantMatching implements MatchingPort {
       const fallback = await this.simpleMatching.match(request);
       return {
         mode: MatchMode.FALLBACK,
-        candidates: fallback.candidates.slice(0, TOP_K_CANDIDATES),
+        candidates: request.allCandidates
+          ? fallback.candidates
+          : fallback.candidates.slice(0, TOP_K_CANDIDATES),
       };
     }
   }

@@ -16,7 +16,8 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { ekycApi } from '../../api/ekyc.api';
 import { BrandMark } from '../../components/BrandMark';
 import { useAuth } from '../../contexts/AuthContext';
-import { LIVENESS_SEQUENCE, useFaceLiveness } from '../../hooks/useFaceLiveness';
+import type { Challenge } from '../../hooks/useFaceLiveness';
+import { FaceScan } from '../../components/FaceScan';
 import type { CccdOcrResult, EkycVerification } from '../../types';
 
 type WizardStep = 1 | 2 | 3 | 4;
@@ -75,13 +76,13 @@ export function EkycPage() {
   const [frontImage, setFrontImage] = useState('');
   const [backImage, setBackImage] = useState('');
   const [selfieImage, setSelfieImage] = useState('');
-  const [completedGestures, setCompletedGestures] = useState<string[]>([]);
+  const [livenessProof, setProof] = useState('');
+  const [scan, setScan] = useState<Challenge>();
+  const [scanning, setScanning] = useState(false);
 
   const [cardCamOpen, setCardCamOpen] = useState(false);
   const cardVideoRef = useRef<HTMLVideoElement | null>(null);
   const cardStreamRef = useRef<MediaStream | null>(null);
-
-  const liveness = useFaceLiveness();
 
   const [ocrLoading, setOcrLoading] = useState(false);
   const [ocrInfo, setOcrInfo] = useState<CccdOcrResult | null>(null);
@@ -127,7 +128,7 @@ export function EkycPage() {
 
   const handleLogout = async () => {
     stopCardCamera();
-    liveness.stopCamera();
+    setScan(undefined);
     await logout();
     navigate('/login', { replace: true });
   };
@@ -214,7 +215,7 @@ export function EkycPage() {
     setError(null);
     stopCardCamera();
     if (step === 3 && next !== 3) {
-      liveness.stopCamera();
+      setScan(undefined);
     }
     setStep(next);
     if (next === 4) {
@@ -222,19 +223,34 @@ export function EkycPage() {
     }
   };
 
-  const handleStartLiveness = () => {
+  const startScan = async () => {
     setError(null);
+    setScanning(true);
     setSelfieImage('');
-    setCompletedGestures([]);
-    void liveness.startSession((capturedSelfie) => {
-      setSelfieImage(capturedSelfie);
-      setCompletedGestures(LIVENESS_SEQUENCE.map((s) => s.id));
-      liveness.stopCamera();
-      setStep(4);
-      void runOcrScan();
-    });
+    setProof('');
+    try {
+      setScan(await ekycApi.challenge());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không mở được lượt quét');
+    } finally {
+      setScanning(false);
+    }
   };
-
+  const finishScan = async (frames: string[]) => {
+    if (!scan) return;
+    setScan(undefined);
+    setScanning(true);
+    try {
+      const { proof } = await ekycApi.scan(scan.challenge, frames);
+      setProof(proof);
+      setSelfieImage(frames[0]);
+      goToStep(4);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không xác minh được khuôn mặt');
+    } finally {
+      setScanning(false);
+    }
+  };
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -250,7 +266,7 @@ export function EkycPage() {
         frontImage,
         backImage,
         selfieImage,
-        livenessChallenges: completedGestures,
+        livenessProof,
       });
       if (saved.status === 'VERIFIED') {
         navigate('/caregiver/bookings', { replace: true });
@@ -448,165 +464,36 @@ export function EkycPage() {
               </div>
             )}
 
-            {/* STEP 3: Active Liveness */}
             {step === 3 && (
-              <div className="rounded-[16px] border border-hairline bg-page p-5 sm:p-7 space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <h2 className="text-[17px] font-medium text-ink">Bước 3: Quét khuôn mặt</h2>
-                  {liveness.modelStatus === 'loading' && (
-                    <span className="inline-flex items-center gap-1.5 text-[12px] text-ink-muted">
-                      <Loader2 size={14} className="animate-spin" />
-                      Đang nạp nhận diện...
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {LIVENESS_SEQUENCE.map((item, idx) => {
-                    const isDone =
-                      liveness.completed.includes(item.id) || completedGestures.includes(item.id);
-                    const isCurrent =
-                      liveness.cameraActive &&
-                      !liveness.isCalibrating &&
-                      liveness.completed.length === idx;
-                    const thumb = liveness.poseSnapshots[item.id];
-                    return (
-                      <div
-                        key={item.id}
-                        className={`flex flex-col gap-1.5 rounded-[10px] border px-3 py-2 text-[12px] font-medium ${
-                          isDone
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                            : isCurrent
-                              ? 'border-accent-border bg-accent-soft text-accent-ink'
-                              : 'border-hairline bg-surface text-ink-muted'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-[11px]">
-                            {isDone ? <Check size={11} strokeWidth={2.5} /> : idx + 1}
-                          </span>
-                          <span className="truncate">{item.label}</span>
-                        </div>
-                        {thumb && (
-                          <img
-                            src={thumb}
-                            alt={item.label}
-                            className="h-12 w-full rounded-[6px] object-cover scale-x-[-1]"
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {liveness.cameraError && (
-                  <div className="rounded-[10px] border border-status-err/25 bg-status-err/5 px-4 py-3 text-[13px] text-status-err">
-                    {liveness.cameraError}
-                  </div>
-                )}
-
-                {liveness.cameraActive ? (
-                  <div className="relative mx-auto max-w-[480px] overflow-hidden rounded-[16px] bg-black">
-                    <video
-                      ref={liveness.videoRef}
-                      autoPlay
-                      playsInline
-                      muted
-                      className="w-full scale-x-[-1] object-cover"
-                    />
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                      <div
-                        className={`h-60 w-44 rounded-full border-2 transition-colors ${
-                          liveness.poseAligned
-                            ? 'border-emerald-400 shadow-[0_0_0_9999px_rgba(0,0,0,0.28)]'
-                            : liveness.faceDetected
-                              ? 'border-amber-300'
-                              : 'border-white/70'
-                        }`}
-                      />
-                    </div>
-
-                    {liveness.poseAligned && liveness.countdownSeconds !== null && (
-                      <div className="pointer-events-none absolute top-3 right-3 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-600 text-[20px] font-bold text-white shadow-lg">
-                        {liveness.countdownSeconds}s
-                      </div>
-                    )}
-
-                    <div className="absolute inset-x-3 bottom-3 space-y-2 rounded-[10px] bg-black/75 px-4 py-2.5 text-center text-[14px] font-medium text-white">
-                      <div>
-                        {liveness.isCalibrating
-                          ? 'Nhìn thẳng vào giữa khung hình'
-                          : liveness.poseAligned && liveness.countdownSeconds !== null
-                            ? `Giữ yên — chụp sau ${liveness.countdownSeconds}s`
-                            : liveness.currentStep?.instruction}
-                      </div>
-                      {liveness.poseAligned && (
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/25">
-                          <div
-                            className="h-full bg-emerald-400 transition-[width] duration-100"
-                            style={{ width: `${liveness.holdProgress}%` }}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : selfieImage ? (
-                  <div className="space-y-3 text-center">
-                    <img
-                      src={selfieImage}
-                      alt="Ảnh chân dung"
-                      className="mx-auto h-48 w-48 rounded-full border-2 border-emerald-500 object-cover"
-                    />
-                    <p className="text-[13px] font-medium text-emerald-700">
-                      Hoàn tất quét khuôn mặt
-                    </p>
-                  </div>
+              <section className="rounded-2xl border border-hairline bg-page p-6 space-y-5">
+                <h2 className="text-lg font-medium">Bước 3 · Xác minh khuôn mặt</h2>
+                <p className="text-sm text-ink-secondary">
+                  Camera tự thu 3 ảnh để kiểm tra người thật và đối chiếu với CCCD. Ảnh chân dung
+                  được lưu trong hồ sơ eKYC.
+                </p>
+                {scan ? (
+                  <FaceScan
+                    scan={scan}
+                    onDone={(frames) => void finishScan(frames)}
+                    onCancel={() => setScan(undefined)}
+                  />
                 ) : (
-                  <div className="flex flex-col items-center justify-center rounded-[14px] border border-dashed border-hairline-strong bg-surface py-12 text-center space-y-4">
-                    <ScanFace size={40} strokeWidth={1.5} className="text-accent" />
+                  <div className="flex justify-between gap-3">
+                    <button type="button" disabled={scanning} onClick={() => goToStep(2)}>
+                      Quay lại
+                    </button>
                     <button
                       type="button"
-                      onClick={handleStartLiveness}
-                      className="inline-flex h-11 items-center gap-2 rounded-[10px] bg-accent px-5 text-[14px] font-medium text-white hover:bg-accent-hover"
+                      disabled={scanning}
+                      className="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-3 font-medium text-white"
+                      onClick={() => void startScan()}
                     >
-                      <Camera size={16} strokeWidth={1.5} />
-                      <span>Bắt đầu quét khuôn mặt</span>
+                      <ScanFace size={18} />
+                      {scanning ? 'Đang xác minh…' : 'Bắt đầu quét'}
                     </button>
                   </div>
                 )}
-
-                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => goToStep(2)}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-hairline-strong bg-page px-4 text-[13px] font-medium text-ink-secondary hover:text-ink"
-                  >
-                    <ArrowLeft size={15} strokeWidth={1.5} />
-                    <span>Quay lại</span>
-                  </button>
-
-                  {selfieImage && (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleStartLiveness}
-                        className="inline-flex h-10 items-center gap-1.5 rounded-[10px] border border-hairline-strong bg-surface px-4 text-[13px] font-medium text-ink hover:bg-surface-raised"
-                      >
-                        <RotateCcw size={14} strokeWidth={1.5} />
-                        <span>Quét lại</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => goToStep(4)}
-                        className="inline-flex h-10 items-center gap-1.5 rounded-[10px] bg-accent px-5 text-[14px] font-medium text-white hover:bg-accent-hover"
-                      >
-                        <span>Tiếp tục</span>
-                        <ArrowRight size={15} strokeWidth={1.5} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
+              </section>
             )}
 
             {/* STEP 4: OCR Review & Submit */}
@@ -706,7 +593,10 @@ export function EkycPage() {
                   </div>
 
                   <div className="space-y-1.5 sm:col-span-2">
-                    <label htmlFor="ekyc-address" className="block text-[13px] font-medium text-ink">
+                    <label
+                      htmlFor="ekyc-address"
+                      className="block text-[13px] font-medium text-ink"
+                    >
                       Địa chỉ thường trú
                     </label>
                     <input

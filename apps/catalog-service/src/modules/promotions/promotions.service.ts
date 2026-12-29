@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { AppException } from '@app/common';
+import { AppException, createPaginatedResult, PaginationQueryDto } from '@app/common';
 import {
   CreatePromotionDto,
   UpdatePromotionDto,
@@ -15,6 +15,39 @@ export class PromotionsService {
     @InjectRepository(PromotionEntity)
     private readonly promotionRepo: Repository<PromotionEntity>,
   ) {}
+
+  private validateDiscountAndPeriod(
+    discountType: string,
+    discountValue: number,
+    startAt: Date | null,
+    endAt: Date | null,
+  ): void {
+    if (discountType === 'PERCENT' && discountValue > 100) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_DISCOUNT_VALUE',
+        'Phần trăm giảm giá không được vượt quá 100%',
+      );
+    }
+    if (startAt && endAt && endAt < startAt) {
+      throw new AppException(
+        HttpStatus.BAD_REQUEST,
+        'INVALID_PROMOTION_PERIOD',
+        'Ngày kết thúc phải sau ngày bắt đầu',
+      );
+    }
+  }
+
+  async listPromotions(query: PaginationQueryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const [items, total] = await this.promotionRepo.findAndCount({
+      order: { createdAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+    return createPaginatedResult(items, total, page, limit);
+  }
 
   async validatePromotion(query: ValidatePromotionQueryDto) {
     const code = query.code.trim().toUpperCase();
@@ -57,13 +90,18 @@ export class PromotionsService {
       );
     }
 
+    const startAt = dto.startAt ? new Date(dto.startAt) : null;
+    const endAt = dto.endAt ? new Date(dto.endAt) : null;
+    this.validateDiscountAndPeriod(dto.discountType, Math.round(dto.discountValue), startAt, endAt);
+
     const entity = this.promotionRepo.create({
+      oncePerCustomer: dto.oncePerCustomer ?? false,
       code,
       name: dto.name.trim(),
       discountType: dto.discountType,
       discountValue: Math.round(dto.discountValue),
-      startAt: dto.startAt ? new Date(dto.startAt) : null,
-      endAt: dto.endAt ? new Date(dto.endAt) : null,
+      startAt,
+      endAt,
       isActive: true,
     });
     return this.promotionRepo.save(entity);
@@ -94,12 +132,36 @@ export class PromotionsService {
       }
     }
 
-    if (dto.name !== undefined) promo.name = dto.name.trim();
-    if (dto.discountType !== undefined) promo.discountType = dto.discountType;
-    if (dto.discountValue !== undefined) promo.discountValue = Math.round(dto.discountValue);
-    if (dto.startAt !== undefined) promo.startAt = dto.startAt ? new Date(dto.startAt) : null;
-    if (dto.endAt !== undefined) promo.endAt = dto.endAt ? new Date(dto.endAt) : null;
+    const nextDiscountType = dto.discountType ?? promo.discountType;
+    const nextDiscountValue =
+      dto.discountValue !== undefined ? Math.round(dto.discountValue) : promo.discountValue;
+    const nextStartAt =
+      dto.startAt !== undefined ? (dto.startAt ? new Date(dto.startAt) : null) : promo.startAt;
+    const nextEndAt =
+      dto.endAt !== undefined ? (dto.endAt ? new Date(dto.endAt) : null) : promo.endAt;
+    this.validateDiscountAndPeriod(nextDiscountType, nextDiscountValue, nextStartAt, nextEndAt);
 
+    if (dto.oncePerCustomer !== undefined) promo.oncePerCustomer = dto.oncePerCustomer;
+    if (dto.name !== undefined) promo.name = dto.name.trim();
+    promo.discountType = nextDiscountType;
+    promo.discountValue = nextDiscountValue;
+    promo.startAt = nextStartAt;
+    promo.endAt = nextEndAt;
+    if (dto.isActive !== undefined) promo.isActive = dto.isActive;
+
+    return this.promotionRepo.save(promo);
+  }
+
+  async hidePromotion(id: string) {
+    const promo = await this.promotionRepo.findOne({ where: { id } });
+    if (!promo) {
+      throw new AppException(
+        HttpStatus.NOT_FOUND,
+        'PROMOTION_NOT_FOUND',
+        'Không tìm thấy mã khuyến mãi',
+      );
+    }
+    promo.isActive = false;
     return this.promotionRepo.save(promo);
   }
 }

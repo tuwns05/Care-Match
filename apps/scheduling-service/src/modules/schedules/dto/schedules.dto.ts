@@ -1,5 +1,15 @@
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ValidateNested,
+  IsInt,
+  Min,
+  Max,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsISO8601, IsOptional, IsUUID, Matches } from 'class-validator';
+import { IsBoolean, IsISO8601, IsOptional, IsUUID, Matches } from 'class-validator';
 
 export class ListMySchedulesQueryDto {
   @ApiPropertyOptional({ example: '2026-01-01T00:00:00.000Z' })
@@ -14,6 +24,8 @@ export class ListMySchedulesQueryDto {
 }
 
 export class CreateScheduleDto {
+  @IsOptional() @IsInt() @Min(1) @Max(8) weeks?: number;
+
   @ApiProperty({ example: '2026-01-15' })
   @Matches(/^\d{4}-\d{2}-\d{2}$/, {
     message: 'workDate phải có định dạng YYYY-MM-DD',
@@ -30,6 +42,8 @@ export class CreateScheduleDto {
 }
 
 export class AvailableCaregiversQueryDto {
+  @IsOptional() @IsUUID() bookingId?: string;
+
   @ApiProperty({ example: '2026-01-15T08:00:00.000Z' })
   @IsISO8601()
   start: string;
@@ -57,7 +71,24 @@ export class HoldScheduleDto {
   endTime: string;
 }
 
+export class AssignSlotsDto {
+  @IsOptional() @IsBoolean() instant?: boolean;
+  @IsOptional() @IsBoolean() generated?: boolean;
+  @IsOptional() @IsBoolean() move?: boolean;
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(366)
+  @ValidateNested({ each: true })
+  @Type(() => HoldScheduleDto)
+  slots: HoldScheduleDto[];
+  @IsBoolean() reserve: boolean;
+}
+
 export class BookingSlotLockDto {
+  @IsOptional()
+  @IsBoolean()
+  cancelConfirmed?: boolean;
+
   @ApiProperty({ example: '11111111-1111-4111-8111-111111111111' })
   @IsUUID()
   bookingId: string;

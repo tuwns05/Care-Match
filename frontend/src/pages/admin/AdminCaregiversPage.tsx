@@ -1,3 +1,6 @@
+import { SessionReviews } from '../caregiver/OnlinePanel';
+import { GPSReviews } from '../ShiftPanel';
+import { bookingsApi } from '../../api/bookings.api';
 import {
   AlertTriangle,
   Check,
@@ -95,6 +98,55 @@ function CertVerificationBadge({ status }: { status?: CertVerificationStatus }) 
   }
 }
 
+function ReviewIncidents() {
+  const [rows, set] = useState<Awaited<ReturnType<typeof bookingsApi.incidents>>>([]);
+  const [message, notify] = useState('');
+  async function refresh() {
+    try {
+      set(await bookingsApi.incidents());
+    } catch {
+      notify('Không tải được vi phạm');
+    }
+  }
+  useEffect(() => {
+    void refresh();
+  }, []);
+  return (
+    <details className="rounded-xl border border-hairline p-4 text-sm">
+      <summary className="cursor-pointer font-medium">
+        Xem xét vi phạm nhận ca · {rows.length}
+      </summary>
+      {rows.map((r) => (
+        <div
+          key={r.booking_id + r.caregiver_id}
+          className="mt-3 flex flex-wrap justify-between gap-3 border-t border-hairline pt-3"
+        >
+          <span>
+            Ca {r.booking_id.slice(0, 8)} · Nhân viên {r.caregiver_id.slice(0, 8)} ·{' '}
+            {new Date(r.at).toLocaleString('vi-VN')} · {r.reason} · −{r.points} điểm ·{' '}
+            {r.violations} lần trong 30 ngày
+          </span>
+          <button
+            className="font-medium text-accent-ink"
+            onClick={async () => {
+              if (!window.confirm('Xác nhận miễn phạt và tính lại uy tín?')) return;
+              try {
+                await bookingsApi.waive(r.booking_id, r.caregiver_id);
+                await refresh();
+              } catch {
+                notify('Không thể miễn phạt');
+              }
+            }}
+          >
+            Miễn phạt
+          </button>
+        </div>
+      ))}
+      {message}
+    </details>
+  );
+}
+
 export function AdminCaregiversPage() {
   const [statusFilter, setStatusFilter] = useState<'' | CaregiverStatus>('');
   const [groupFilter, setGroupFilter] = useState<'' | 'GENERAL' | 'MEDICAL'>('');
@@ -113,7 +165,9 @@ export function AdminCaregiversPage() {
   const openPortalSearchWithCopy = async (url: string, certNumber: string) => {
     try {
       await navigator.clipboard.writeText(certNumber);
-      setCopiedNotice(`Đã copy mã "${certNumber}" — dán (Ctrl+V) vào ô tìm kiếm trên cổng tra cứu.`);
+      setCopiedNotice(
+        `Đã copy mã "${certNumber}" — dán (Ctrl+V) vào ô tìm kiếm trên cổng tra cứu.`,
+      );
       window.setTimeout(() => setCopiedNotice(null), 5000);
     } catch {
       // Ignore clipboard denial
@@ -333,6 +387,9 @@ export function AdminCaregiversPage() {
 
   return (
     <div className="animate-page-enter space-y-6">
+      <SessionReviews />
+      <GPSReviews />
+      <ReviewIncidents />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[28px] leading-[1.15] font-medium tracking-[-0.02em] text-ink">
@@ -580,9 +637,7 @@ export function AdminCaregiversPage() {
                               {verification.matchedData && (
                                 <>
                                   <p className="text-ink-secondary">
-                                    <span className="font-medium text-ink">
-                                      Họ tên trên cổng:
-                                    </span>{' '}
+                                    <span className="font-medium text-ink">Họ tên trên cổng:</span>{' '}
                                     {verification.matchedData.fullName}
                                     {verification.matchedData.issueDate &&
                                       ` · Cấp ngày ${verification.matchedData.issueDate}`}
@@ -640,9 +695,7 @@ export function AdminCaregiversPage() {
                     <input
                       type="text"
                       value={reasons[cg.id] ?? cg.approvalReason ?? ''}
-                      onChange={(e) =>
-                        setReasons((prev) => ({ ...prev, [cg.id]: e.target.value }))
-                      }
+                      onChange={(e) => setReasons((prev) => ({ ...prev, [cg.id]: e.target.value }))}
                       placeholder={
                         needsReason
                           ? 'Bắt buộc nhập lý do nếu duyệt (CCHN chưa khớp)'
@@ -671,8 +724,7 @@ export function AdminCaregiversPage() {
                   </div>
                 ) : cg.approvalReason ? (
                   <p className="border-t border-hairline pt-3 text-[13px] text-ink-secondary">
-                    <span className="font-medium text-ink">Ghi chú duyệt:</span>{' '}
-                    {cg.approvalReason}
+                    <span className="font-medium text-ink">Ghi chú duyệt:</span> {cg.approvalReason}
                   </p>
                 ) : null}
               </div>

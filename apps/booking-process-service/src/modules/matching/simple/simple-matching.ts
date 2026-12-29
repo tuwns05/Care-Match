@@ -23,7 +23,7 @@ export class SimpleMatching implements MatchingPort {
       if (cg.status !== CaregiverStatus.APPROVED) continue;
       if (!availableSet.has(cg.userId)) continue;
 
-      const specialtyScore = this.computeSpecialtyMatch(cg, requiredCert);
+      const specialtyScore = SimpleMatching.computeSpecialtyMatch(cg, requiredCert);
       if (specialtyScore === 0) continue;
 
       const distanceKm = haversineDistanceKm(
@@ -59,7 +59,7 @@ export class SimpleMatching implements MatchingPort {
     };
   }
 
-  private computeSpecialtyMatch(cg: CaregiverIndexItem, requiredCert?: string): number {
+  static computeSpecialtyMatch(cg: CaregiverIndexItem, requiredCert?: string): number {
     const cgMajor = typeof cg.major === 'string' ? cg.major.trim().toUpperCase() : '';
     const isGeneralCare = !requiredCert || requiredCert === 'NONE' || requiredCert === 'ANY';
     if (isGeneralCare) {

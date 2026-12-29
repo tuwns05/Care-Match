@@ -1,3 +1,8 @@
+import { CollectionsService } from './collections.service';
+import { OutcomesService } from './outcomes.service';
+import { ChooseRefund, PayDebt, Reconcile } from './dto/collections.dto';
+import { PayoutService, Complaint, Resolution } from './payout.service';
+import { ParseUUIDPipe } from '@nestjs/common';
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, PaginationQueryDto, Public, Roles } from '@app/common';
@@ -15,7 +20,87 @@ import { WalletService } from './wallet.service';
 @ApiBearerAuth('bearer')
 @Controller('wallet')
 export class WalletController {
-  constructor(private readonly walletService: WalletService) {}
+  constructor(
+    private readonly walletService: WalletService,
+    private payouts: PayoutService,
+    private collections: CollectionsService,
+    private outcomes: OutcomesService,
+  ) {}
+  @Roles(Role.CUSTOMER)
+  @Get('debts')
+  debts(@CurrentUser('sub') customer: string) {
+    return this.outcomes.debts(customer);
+  }
+
+  @Roles(Role.CUSTOMER)
+  @Post('debts/:id')
+  payDebt(
+    @CurrentUser('sub') customer: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: PayDebt,
+  ) {
+    return this.collections.payDebt(customer, id, dto);
+  }
+
+  @Roles(Role.CUSTOMER, Role.ADMIN)
+  @Get('refunds')
+  refunds(@CurrentUser() user: JwtUserPayload) {
+    return this.outcomes.refunds(user.role === Role.ADMIN ? undefined : user.sub);
+  }
+
+  @Roles(Role.CUSTOMER)
+  @Post('refunds/:id/choose')
+  choose(
+    @CurrentUser('sub') customer: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: ChooseRefund,
+  ) {
+    return this.outcomes.choose(customer, id, dto);
+  }
+
+  @Roles(Role.ADMIN)
+  @Post('refunds/:id')
+  reconcile(
+    @CurrentUser('sub') admin: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: Reconcile,
+  ) {
+    return this.outcomes.reconcile(admin, id, dto.reference.trim());
+  }
+
+  @Roles(Role.CUSTOMER)
+  @Get('claims')
+  claims(@CurrentUser('sub') customer: string) {
+    return this.payouts.list(customer);
+  }
+  @Roles(Role.ADMIN)
+  @Get('claims/review/:id/photo')
+  photo(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.payouts.photo(id);
+  }
+  @Roles(Role.ADMIN)
+  @Get('claims/review')
+  review() {
+    return this.payouts.list();
+  }
+  @Roles(Role.CUSTOMER)
+  @Post('claims/:id')
+  complain(
+    @CurrentUser('sub') customer: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: Complaint,
+  ) {
+    return this.payouts.complain(id, customer, dto);
+  }
+  @Roles(Role.ADMIN)
+  @Post('claims/:id/resolve')
+  resolve(
+    @CurrentUser('sub') admin: string,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: Resolution,
+  ) {
+    return this.payouts.resolve(id, admin, dto);
+  }
 
   @Roles(Role.CUSTOMER, Role.CAREGIVER)
   @Get('me')
@@ -55,8 +140,10 @@ export class WalletController {
   @Public()
   @Post('deposit/webhook/payos')
   @ApiOperation({ summary: 'Nhận webhook thanh toán PayOS để cộng tiền tự động vào ví' })
-  handlePayosWebhook(@Body() payload: Record<string, unknown>) {
-    return this.walletService.handlePayosWebhook(payload);
+  async handlePayosWebhook(@Body() payload: Record<string, unknown>) {
+    return (
+      (await this.collections.webhook(payload)) ?? this.walletService.handlePayosWebhook(payload)
+    );
   }
 
   @Roles(Role.CAREGIVER)

@@ -19,8 +19,8 @@ function round4(value: number): number {
   return Math.round(value * 10000) / 10000;
 }
 
-/** Computes straight-line distance in kilometers between two WGS84 coordinates. */
-export function haversineDistanceKm(
+/** Computes straight-line distance in meters between two WGS84 coordinates. */
+export function haversineDistanceMeters(
   lat1: number,
   lon1: number,
   lat2: number,
@@ -34,7 +34,16 @@ export function haversineDistanceKm(
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-  return Math.round(earthRadiusKm * c * 100) / 100;
+  return earthRadiusKm * c * 1000;
+}
+
+export function haversineDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number,
+): number {
+  return Math.round(haversineDistanceMeters(lat1, lon1, lat2, lon2) / 10) / 100;
 }
 
 /**

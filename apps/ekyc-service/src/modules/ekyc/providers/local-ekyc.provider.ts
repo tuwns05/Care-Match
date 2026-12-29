@@ -1,11 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { EkycStatus } from '@app/contracts';
-import {
-  EkycProvider,
-  EkycVerifyInput,
-  EkycVerifyResult,
-  REQUIRED_LIVENESS_CHALLENGES,
-} from './ekyc-provider.interface';
+import { EkycProvider, EkycVerifyInput, EkycVerifyResult } from './ekyc-provider.interface';
 
 const IMAGE_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i;
 const MIN_IMAGE_BYTES = 100;
@@ -50,11 +45,7 @@ export class LocalEkycProvider implements EkycProvider {
       return this.rejected('Ngày cấp CCCD không hợp lệ');
     }
 
-    const completedSet = new Set(input.livenessChallenges);
-    const missingChallenges = REQUIRED_LIVENESS_CHALLENGES.filter((c) => !completedSet.has(c));
-
-    const livenessBase = missingChallenges.length === 0 ? 0.91 : 0.72;
-    const livenessScore = Number((livenessBase + (selfie.bytes % 8) / 100).toFixed(2));
+    const livenessScore = input.livenessScore;
     const faceMatchScore = input.faceMatch.similarityScore;
 
     if (input.faceMatch.outcome === 'MISMATCH') {
@@ -75,12 +66,6 @@ export class LocalEkycProvider implements EkycProvider {
       reviewReasons.push(input.faceMatch.reason);
     }
 
-    if (missingChallenges.length > 0) {
-      reviewReasons.push(
-        `Chưa hoàn thành đủ 5 động tác quét khuôn mặt (thiếu: ${missingChallenges.join(', ')})`,
-      );
-    }
-
     const ocr = input.ocrResult;
     if (!ocr.idNumber && !ocr.fullName) {
       reviewReasons.push(
@@ -99,7 +84,7 @@ export class LocalEkycProvider implements EkycProvider {
       }
     }
 
-    if (livenessScore < 0.85) {
+    if (!Number.isFinite(livenessScore) || livenessScore < 0.85) {
       reviewReasons.push('Điểm liveness chưa đạt yêu cầu, vui lòng thực hiện lại');
     }
 

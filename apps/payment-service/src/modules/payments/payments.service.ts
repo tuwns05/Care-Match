@@ -3,7 +3,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { AppException } from '@app/common';
-import { CreateInternalPaymentDto, RefundInternalPaymentDto } from './dto/payments.dto';
+import {
+  BookingFundsDto,
+  CreateInternalPaymentDto,
+  RefundInternalPaymentDto,
+} from './dto/payments.dto';
 import { PaymentEntity } from './entities/payment.entity';
 import { PayosProvider } from './providers/payos.provider';
 import { MockProvider } from './providers/mock.provider';
@@ -20,10 +24,32 @@ export class PaymentsService {
     private readonly walletService: WalletService,
   ) {}
 
+  bookingFunds(dto: BookingFundsDto) {
+    return this.walletService.bookingFunds(dto);
+  }
+
   async createPayment(dto: CreateInternalPaymentDto) {
     const provider = (dto.provider || 'PAYOS').toUpperCase();
     if (provider === 'WALLET') {
       return this.walletService.payForBooking(dto.customerId, dto.bookingId, dto.amount);
+    }
+    if (provider === 'CASH') {
+      const transactionRef = `CASH-${dto.bookingId}`;
+      const existing = await this.paymentRepo.findOne({ where: { transactionRef } });
+      if (existing) {
+        return existing;
+      }
+      const payment = this.paymentRepo.create({
+        bookingId: dto.bookingId,
+        customerId: dto.customerId,
+        amount: String(dto.amount),
+        provider: 'CASH',
+        transactionRef,
+        paymentUrl: null,
+        status: 'COMPLETED',
+        providerPayload: { collectedOnSite: true },
+      });
+      return this.paymentRepo.save(payment);
     }
     if (provider === 'MOCK') {
       const result = await this.mockProvider.createPaymentUrl({
@@ -127,6 +153,8 @@ export class PaymentsService {
         'Không tìm thấy thanh toán hoàn tất của đơn',
       );
     }
+    if (payment.providerPayload?.kind === 'complete' || payment.providerPayload?.kind === 'fee')
+      throw new AppException(409, 'LEDGER_REFUND', 'Khoản này phải xử lý qua sổ quyết toán');
     const refundAmount = dto.amount ?? Number(payment.amount);
     if (refundAmount <= 0 || refundAmount > Number(payment.amount)) {
       throw new AppException(

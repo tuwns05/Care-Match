@@ -32,6 +32,19 @@ export class ProfileClient {
     return (process.env.PROFILE_SERVICE_URL || 'http://127.0.0.1:3002').replace(/\/+$/, '');
   }
 
+  async patient(id: string, token: string) {
+    return this.httpClient.request<{ gender?: string; dateOfBirth?: string }>({
+      method: 'GET',
+      url: this.getBaseUrl() + '/patients/' + id,
+      headers: { Authorization: token },
+    });
+  }
+  async workStatus(id: string) {
+    return this.httpClient.request<{ status: CaregiverStatus }>({
+      method: 'GET',
+      url: this.getBaseUrl() + '/internal/caregivers/users/' + id + '/status',
+    });
+  }
   async fetchCaregiverIndexFeed(updatedSince?: string): Promise<CaregiverIndexFeedResponse> {
     return this.httpClient.request<CaregiverIndexFeedResponse>({
       method: 'GET',

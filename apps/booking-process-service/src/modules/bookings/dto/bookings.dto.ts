@@ -1,12 +1,18 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsInt,
+  IsArray,
+  ArrayMaxSize,
+  ArrayUnique,
   IsBoolean,
   IsEnum,
   IsIn,
   IsISO8601,
   IsNotEmpty,
   IsNumber,
+  Min,
+  Max,
   IsOptional,
   IsString,
   IsUUID,
@@ -14,7 +20,33 @@ import {
 import { PaginationQueryDto } from '@app/common';
 import { BookingStatus } from '@app/contracts';
 
+export class SearchChoice {
+  @IsIn(['wait', 'schedule']) action: 'wait' | 'schedule';
+  @IsOptional() @IsISO8601() startTime?: string;
+}
+export class BillingAction {
+  @IsIn(['refresh', 'balance', 'cancel', 'cash', 'report']) action:
+    'refresh' | 'balance' | 'cancel' | 'cash' | 'report';
+}
 export class CreateBookingDto {
+  @IsOptional() @IsIn(['WALLET', 'PAYOS']) depositProvider?: 'WALLET' | 'PAYOS';
+  @IsOptional() @IsBoolean() debtConsent?: boolean;
+  @IsOptional() @IsInt() @Min(0) quoteTotal?: number;
+  @IsOptional() @IsInt() @Min(0) quoteInitial?: number;
+  @IsOptional() @IsBoolean() quoteScheduled?: boolean;
+  @IsOptional() @IsBoolean() asap?: boolean;
+  @IsOptional() @IsUUID() preferredId?: string;
+  @IsOptional() @IsBoolean() fallback?: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(53) weeks?: number;
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @ArrayMaxSize(7)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  offsets?: number[];
+
   @ApiProperty({ example: '11111111-1111-4111-8111-111111111111' })
   @IsUUID()
   patientId: string;
@@ -44,11 +76,15 @@ export class CreateBookingDto {
   @ApiProperty({ example: 10.776889 })
   @Type(() => Number)
   @IsNumber()
+  @Min(-90)
+  @Max(90)
   serviceLat: number;
 
   @ApiProperty({ example: 106.700806 })
   @Type(() => Number)
   @IsNumber()
+  @Min(-180)
+  @Max(180)
   serviceLon: number;
 
   @ApiPropertyOptional({ example: 'WELCOME50K' })
@@ -62,10 +98,10 @@ export class CreateBookingDto {
   @IsNumber()
   totalAmount?: number;
 
-  @ApiPropertyOptional({ example: 'WALLET', enum: ['WALLET', 'PAYOS', 'MOCK'] })
+  @ApiPropertyOptional({ example: 'WALLET', enum: ['WALLET', 'PAYOS', 'MOCK', 'CASH'] })
   @IsOptional()
-  @IsIn(['WALLET', 'PAYOS', 'MOCK'])
-  paymentProvider?: 'WALLET' | 'PAYOS' | 'MOCK';
+  @IsIn(['WALLET', 'PAYOS', 'MOCK', 'CASH'])
+  paymentProvider?: 'WALLET' | 'PAYOS' | 'MOCK' | 'CASH';
 }
 
 export class ListBookingsQueryDto extends PaginationQueryDto {
@@ -76,6 +112,11 @@ export class ListBookingsQueryDto extends PaginationQueryDto {
 }
 
 export class RespondInvitationDto {
+  @IsOptional() @IsInt() @Min(1) offerVersion?: number;
+  @IsOptional()
+  @IsBoolean()
+  fromBoard?: boolean;
+
   @ApiProperty({ example: true })
   @IsBoolean()
   accepted: boolean;
@@ -91,6 +132,18 @@ export class CancelBookingDto {
   @IsString()
   @IsNotEmpty()
   reason: string;
+}
+
+export class ArrivalDto {
+  @IsNumber()
+  @Min(-90)
+  @Max(90)
+  lat: number;
+
+  @IsNumber()
+  @Min(-180)
+  @Max(180)
+  lon: number;
 }
 
 export class CheckInOutDto {

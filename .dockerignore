@@ -6,3 +6,9 @@ frontend
 .agents
 .env
 *.log
+**/.env
+**/.env.local
+**/.env.*.local
+**/__pycache__
+**/.tessdata
+*.traineddata

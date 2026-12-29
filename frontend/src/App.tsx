@@ -6,6 +6,8 @@ import { AppShell } from './layouts/AppShell';
 import { AuthShell } from './layouts/AuthShell';
 import { CaregiverShell } from './layouts/CaregiverShell';
 import { AccountPage } from './pages/AccountPage';
+import { ScheduledOffersPage } from './pages/caregiver/ScheduledOffersPage';
+import { AdminBookingRulesPage } from './pages/admin/AdminBookingRulesPage';
 import { AdminCaregiversPage } from './pages/admin/AdminCaregiversPage';
 import { AdminServicesPage } from './pages/admin/AdminServicesPage';
 import { AdminUsersPage } from './pages/admin/AdminUsersPage';
@@ -16,6 +18,7 @@ import { RegisterPage } from './pages/auth/RegisterPage';
 import { CaregiverBookingsPage } from './pages/caregiver/CaregiverBookingsPage';
 import { CaregiverProfilePage } from './pages/caregiver/CaregiverProfilePage';
 import { BookingPage } from './pages/BookingPage';
+import { CustomerBookingsPage } from './pages/customer/CustomerBookingsPage';
 import { PatientsPage } from './pages/customer/PatientsPage';
 import { HomePage } from './pages/HomePage';
 import { ServiceDetailPage } from './pages/ServiceDetailPage';
@@ -50,6 +53,14 @@ export default function App() {
               element={
                 <ProtectedRoute roles={['CUSTOMER']}>
                   <BookingPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/bookings"
+              element={
+                <ProtectedRoute roles={['CUSTOMER']}>
+                  <CustomerBookingsPage />
                 </ProtectedRoute>
               }
             />
@@ -107,6 +118,7 @@ export default function App() {
           >
             <Route index element={<Navigate to="/caregiver/bookings" replace />} />
             <Route path="bookings" element={<CaregiverBookingsPage />} />
+            <Route path="scheduled" element={<ScheduledOffersPage />} />
             <Route path="profile" element={<CaregiverProfilePage />} />
             <Route path="wallet" element={<WalletPage />} />
             <Route path="account" element={<AccountPage />} />
@@ -123,6 +135,7 @@ export default function App() {
             <Route index element={<Navigate to="/admin/caregivers" replace />} />
             <Route path="caregivers" element={<AdminCaregiversPage />} />
             <Route path="services" element={<AdminServicesPage />} />
+            <Route path="booking-rules" element={<AdminBookingRulesPage />} />
             <Route path="users" element={<AdminUsersPage />} />
             <Route path="wallet" element={<AdminWalletPage />} />
           </Route>

@@ -19,14 +19,14 @@ interface PayosStatusResponse {
   data?: {
     status: string;
     amount: number;
+    amountPaid?: number;
     orderCode: number;
   };
 }
 
 @Injectable()
 export class PayosProvider {
-  private readonly apiUrl =
-    process.env.PAYOS_API_URL || 'https://api-merchant.payos.vn';
+  private readonly apiUrl = process.env.PAYOS_API_URL || 'https://api-merchant.payos.vn';
 
   async createDeposit(params: {
     orderCode: number;
@@ -34,7 +34,13 @@ export class PayosProvider {
     description: string;
     returnUrl: string;
     cancelUrl: string;
-  }): Promise<{ checkoutUrl: string; qrCode: string; qrCodeDataUrl: string; paymentLinkId: string }> {
+    expiredAt?: number;
+  }): Promise<{
+    checkoutUrl: string;
+    qrCode: string;
+    qrCodeDataUrl: string;
+    paymentLinkId: string;
+  }> {
     const clientId = process.env.PAYOS_CLIENT_ID;
     const apiKey = process.env.PAYOS_API_KEY;
     const checksumKey = process.env.PAYOS_CHECKSUM_KEY;
@@ -49,15 +55,13 @@ export class PayosProvider {
       `orderCode=${params.orderCode}`,
       `returnUrl=${params.returnUrl}`,
     ].join('&');
-    const signature = createHmac('sha256', checksumKey)
-      .update(signaturePayload)
-      .digest('hex');
+    const signature = createHmac('sha256', checksumKey).update(signaturePayload).digest('hex');
 
     const response = await axios.post<PayosCreateResponse>(
       `${this.apiUrl}/v2/payment-requests`,
       {
         ...params,
-        items: [{ name: 'Nap tien vi Care Match', quantity: 1, price: params.amount }],
+        items: [{ name: params.description, quantity: 1, price: params.amount }],
         signature,
       },
       {
@@ -66,7 +70,7 @@ export class PayosProvider {
           'x-api-key': apiKey,
           'Content-Type': 'application/json',
         },
-        timeout: 15000,
+        timeout: params.expiredAt ? 4000 : 15000,
       },
     );
 
@@ -81,7 +85,25 @@ export class PayosProvider {
     return { ...response.data.data, qrCodeDataUrl };
   }
 
-  async getDepositStatus(orderCode: number): Promise<{
+  async cancel(orderCode: number) {
+    const response = await axios.post<{ code: string }>(
+      this.apiUrl + '/v2/payment-requests/' + orderCode + '/cancel',
+      { cancellationReason: 'Huy yeu cau thanh toan' },
+      {
+        headers: {
+          'x-client-id': process.env.PAYOS_CLIENT_ID,
+          'x-api-key': process.env.PAYOS_API_KEY,
+        },
+        timeout: 5000,
+      },
+    );
+    if (response.data.code !== '00') throw new Error('Không thể hủy mã thanh toán');
+  }
+
+  async getDepositStatus(
+    orderCode: number,
+    timeout = 15000,
+  ): Promise<{
     status: string;
     amount?: number;
   }> {
@@ -97,15 +119,15 @@ export class PayosProvider {
           'x-client-id': clientId,
           'x-api-key': apiKey,
         },
-        timeout: 15000,
+        timeout,
       },
     );
     if (response.data.code !== '00' || !response.data.data) {
       throw new Error(response.data.desc || 'Không thể đối soát thanh toán');
     }
     return {
-      status: response.data.data.status,
-      amount: response.data.data.amount,
+      status: response.data.data.orderCode === orderCode ? response.data.data.status : 'INVALID',
+      amount: response.data.data.amountPaid ?? response.data.data.amount,
     };
   }
 
@@ -134,7 +156,7 @@ export class PayosProvider {
     const amount = Number(data.amount);
     return {
       isValid: true,
-      isSuccess: payload.success === true || payload.code === '00',
+      isSuccess: data.code === '00' && payload.success === true && payload.code === '00',
       orderCode: Number.isFinite(orderCode) ? orderCode : undefined,
       amount: Number.isFinite(amount) ? amount : undefined,
     };

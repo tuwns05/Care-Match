@@ -1,7 +1,14 @@
+import { cashToCollect } from '../booking-payment';
+import { StaffPayment, Incidents } from '../AttendanceEvidence';
+import { Departure } from '../JourneyPanel';
+import { ShiftPanel } from '../ShiftPanel';
+import { DispatchSettings } from './DispatchSettings';
 import { Check, Clock, FileText, MapPin, RefreshCcw, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { ScheduledActions } from '../ScheduledActions';
+import { Link, useSearchParams, useOutletContext } from 'react-router-dom';
 import { bookingsApi, type Booking } from '../../api/bookings.api';
+import { readPosition } from '../../components/position';
 import { ApiError } from '../../api/client';
 import { StatusDot } from '../../components/StatusDot';
 import type { CaregiverShellContext } from '../../layouts/CaregiverShell';
@@ -12,12 +19,7 @@ import { ShiftSchedulePanel } from './ShiftSchedulePanel';
 type WorkspaceTab = 'invitations' | 'active' | 'history';
 
 const REJECT_REASONS = ['Bận đột xuất', 'Khoảng cách xa', 'Chưa phù hợp chuyên môn'];
-const HISTORY_STATUSES = new Set([
-  'COMPLETED',
-  'CANCELLED',
-  'NO_CAREGIVER_AVAILABLE',
-  'EXPIRED',
-]);
+const HISTORY_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'NO_CAREGIVER_AVAILABLE', 'EXPIRED']);
 
 function formatShiftRange(startIso: string, endIso: string): string {
   const start = new Date(startIso);
@@ -42,10 +44,14 @@ function formatShiftRange(startIso: string, endIso: string): string {
 
 export function CaregiverBookingsPage() {
   const shellContext = useOutletContext<CaregiverShellContext | undefined>();
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('invitations');
+  const [params] = useSearchParams();
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(
+    params.get('tab') === 'active' ? 'active' : 'invitations',
+  );
   const [invitations, setInvitations] = useState<Booking[]>([]);
   const [activeBookings, setActiveBookings] = useState<Booking[]>([]);
   const [historyBookings, setHistoryBookings] = useState<Booking[]>([]);
+  const [now, setNow] = useState(Date.now);
   const [loading, setLoading] = useState(true);
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -61,11 +67,14 @@ export function CaregiverBookingsPage() {
     try {
       const [pending, mine] = await Promise.all([
         bookingsApi.listPendingInvitations(),
-        bookingsApi.listMine({ page: 1, limit: 100 }),
+        bookingsApi.listAllMine(),
       ]);
+      setNow(Date.now());
       setInvitations(pending);
       setActiveBookings(
-        mine.items.filter((b) => b.status === 'CONFIRMED' || b.status === 'IN_PROGRESS'),
+        mine.items
+          .filter((b) => ['CONFIRMED', 'ARRIVED', 'IN_PROGRESS'].includes(b.status))
+          .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime)),
       );
       setHistoryBookings(mine.items.filter((b) => HISTORY_STATUSES.has(b.status)));
       setError('');
@@ -79,15 +88,15 @@ export function CaregiverBookingsPage() {
   useEffect(() => {
     let active = true;
     const sync = () => {
-      Promise.all([
-        bookingsApi.listPendingInvitations(),
-        bookingsApi.listMine({ page: 1, limit: 100 }),
-      ])
+      Promise.all([bookingsApi.listPendingInvitations(), bookingsApi.listAllMine()])
         .then(([pending, mine]) => {
           if (!active) return;
+          setNow(Date.now());
           setInvitations(pending);
           setActiveBookings(
-            mine.items.filter((b) => b.status === 'CONFIRMED' || b.status === 'IN_PROGRESS'),
+            mine.items
+              .filter((b) => ['CONFIRMED', 'ARRIVED', 'IN_PROGRESS'].includes(b.status))
+              .sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime)),
           );
           setHistoryBookings(mine.items.filter((b) => HISTORY_STATUSES.has(b.status)));
           setError('');
@@ -114,7 +123,12 @@ export function CaregiverBookingsPage() {
     setError('');
     setSuccess('');
     try {
-      await bookingsApi.respondToInvitation(bookingId, true);
+      await bookingsApi.respondToInvitation(
+        bookingId,
+        true,
+        undefined,
+        invitations.find((i) => i.id === bookingId)?.offerKind === 'board',
+      );
       setSuccess('Đã nhận ca chăm sóc');
       setActiveTab('active');
       await loadData();
@@ -133,7 +147,7 @@ export function CaregiverBookingsPage() {
     try {
       await bookingsApi.respondToInvitation(bookingId, false, rejectReason.trim() || undefined);
       setRejectingId(null);
-      setSuccess('Đã từ chối lời mời và trả lại ca trống');
+      setSuccess('Đã từ chối lời mời');
       await loadData();
       shellContext?.refreshReadiness();
     } catch (err) {
@@ -155,7 +169,7 @@ export function CaregiverBookingsPage() {
       await bookingsApi.cancel(bookingId, cancelReason.trim());
       setCancellingId(null);
       setCancelReason('');
-      setSuccess('Đã hủy ca và trả lịch về trống');
+      setSuccess('Đã hủy ca');
       await loadData();
       shellContext?.refreshReadiness();
     } catch (err) {
@@ -165,26 +179,36 @@ export function CaregiverBookingsPage() {
     }
   };
 
-  const handleShiftAction = async (booking: Booking, action: 'checkIn' | 'checkOut') => {
+  const handleShiftAction = async (booking: Booking, action: 'arrive' | 'checkIn' | 'checkOut') => {
     setWorkingId(booking.id);
     setError('');
     setSuccess('');
     try {
-      if (action === 'checkIn') {
+      if (action === 'arrive') {
+        await bookingsApi.arrive(booking.id, await readPosition());
+        setSuccess('Đã xác nhận vị trí. Bạn có thể bắt đầu khi đến giờ làm.');
+      } else if (action === 'checkIn') {
         await bookingsApi.checkIn(booking.id);
         setOpenRecordId(booking.id);
         setSuccess('Đã bắt đầu ca chăm sóc');
       } else {
         const result = await bookingsApi.checkOut(booking.id);
         setSuccess(
-          `Đã hoàn tất ca. Thu nhập cộng vào ví: ${formatVnd(result.settlement.caregiverAmount)}`,
+          booking.paymentProvider === 'CASH'
+            ? `Đã hoàn thành ca. Thu trực tiếp ${formatVnd(cashToCollect(result.booking.billing ? result.booking : booking))}.` +
+                (result.settlement
+                  ? ' Thu nhập sau đối soát ' + formatVnd(result.settlement.caregiverAmount)
+                  : '')
+            : result.settlement
+              ? 'Thu nhập ca ' + formatVnd(result.settlement.caregiverAmount)
+              : 'Ca đã hoàn thành',
         );
         setActiveTab('history');
       }
       await loadData();
       shellContext?.refreshReadiness();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Không thể cập nhật trạng thái ca');
+      setError(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái ca');
     } finally {
       setWorkingId(null);
     }
@@ -201,10 +225,13 @@ export function CaregiverBookingsPage() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[28px] leading-[1.15] font-medium tracking-[-0.02em] text-ink">
-            Ca rảnh & Nhận ca
+            Ca của tôi
           </h1>
           <p className="mt-1 text-[14px] text-ink-secondary">
-            Quản lý lịch rảnh, phản hồi lời mời trong 90 giây và ghi hồ sơ chăm sóc
+            Quản lý lời mời và lịch đã nhận.{' '}
+            <Link className="text-accent-ink underline" to="/caregiver/scheduled">
+              Xem đơn đặt trước
+            </Link>
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -219,6 +246,32 @@ export function CaregiverBookingsPage() {
           </button>
         </div>
       </header>
+      {activeBookings
+        .filter(
+          (b) =>
+            b.status === 'CONFIRMED' &&
+            b.dispatch?.instant?.departure &&
+            (!b.dispatch.scheduled || b.dispatch.instant.departure.from <= now + 3600000),
+        )
+        .map((b) => (
+          <Departure key={b.id} booking={b} reload={loadData} />
+        ))}
+      <DispatchSettings />
+      <Incidents />
+      {activeTab !== 'active' &&
+        activeBookings.some(
+          (b) =>
+            b.dispatch?.scheduled?.move ||
+            (b.dispatch?.scheduled?.asked && !b.dispatch.scheduled.confirmed),
+        ) && (
+          <button
+            type="button"
+            className="rounded-lg bg-accent-soft p-3 text-sm font-medium text-accent-ink"
+            onClick={() => setActiveTab('active')}
+          >
+            Có ca đang chờ xác nhận hoặc đổi lịch · Xem ca đang phụ trách
+          </button>
+        )}
 
       {error && (
         <div className="rounded-[12px] border border-status-err/25 bg-status-err/5 px-4 py-3 text-[14px] text-status-err">
@@ -272,7 +325,11 @@ export function CaregiverBookingsPage() {
               <div className="rounded-[16px] border border-hairline bg-page p-8 text-center">
                 <p className="text-[15px] font-medium text-ink">Chưa có lời mời nhận ca</p>
                 <p className="mt-1 text-[13px] text-ink-secondary">
-                  Khai thêm ca rảnh ở bảng bên phải để hệ thống tự động gửi lời mời phù hợp
+                  Bật Online để nhận lời mời đặt ngay hoặc{' '}
+                  <Link className="text-accent-ink underline" to="/caregiver/scheduled">
+                    chọn đơn đặt trước khi Offline
+                  </Link>
+                  .
                 </p>
               </div>
             ) : (
@@ -290,11 +347,39 @@ export function CaregiverBookingsPage() {
                             <span className="font-mono text-[13px] font-medium text-ink">
                               #{booking.id.slice(0, 8)}
                             </span>
-                            <StatusDot status={booking.status} />
+                            {booking.offerKind === 'board' ? (
+                              <span className="text-sm text-accent-ink">Đơn chờ nhận</span>
+                            ) : (
+                              <StatusDot status={booking.status} />
+                            )}
+                            {booking.offerKind === 'invite' && booking.expiresAt && (
+                              <span className="text-xs text-ink-secondary">
+                                Phản hồi trước{' '}
+                                {new Date(booking.expiresAt).toLocaleTimeString('vi-VN')}
+                              </span>
+                            )}
+                            {booking.paymentProvider === 'CASH' && (
+                              <span className="rounded-[6px] border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                                Thu tiền mặt
+                              </span>
+                            )}
                           </div>
                           <p className="flex items-center gap-2 font-mono text-[13px] tabular-nums text-ink-secondary">
-                            <Clock size={15} strokeWidth={1.5} className="shrink-0 text-ink-muted" />
-                            <span>{formatShiftRange(booking.startTime, booking.endTime)}</span>
+                            <Clock
+                              size={15}
+                              strokeWidth={1.5}
+                              className="shrink-0 text-ink-muted"
+                            />
+                            <span>
+                              {booking.asap
+                                ? 'Đặt ngay · ' +
+                                  Math.round(
+                                    (Date.parse(booking.endTime) - Date.parse(booking.startTime)) /
+                                      60000,
+                                  ) +
+                                  ' phút'
+                                : formatShiftRange(booking.startTime, booking.endTime)}
+                            </span>
                           </p>
                         </div>
                         <p className="font-mono text-[16px] font-medium tabular-nums text-ink">
@@ -311,6 +396,14 @@ export function CaregiverBookingsPage() {
                         <span>{booking.serviceAddress}</span>
                       </p>
 
+                      {booking.starts && (
+                        <details className="mt-2 text-sm">
+                          <summary>{booking.starts.length} ca · Nhận trọn lịch tuần</summary>
+                          {booking.starts.map((t) => (
+                            <div key={t}>{new Date(t).toLocaleString('vi-VN')}</div>
+                          ))}
+                        </details>
+                      )}
                       {booking.symptomNote && (
                         <div className="mt-3 rounded-[10px] border border-hairline bg-surface px-3.5 py-2.5">
                           <p className="text-[12px] font-medium text-ink-secondary">
@@ -330,9 +423,14 @@ export function CaregiverBookingsPage() {
                           className="inline-flex h-9 items-center gap-2 rounded-[8px] bg-accent px-4 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover disabled:opacity-60"
                         >
                           <Check size={15} strokeWidth={1.5} />
-                          <span>Nhận ca</span>
+                          <span>
+                            {booking.starts?.length
+                              ? 'Nhận tất cả ' + booking.starts.length + ' ca'
+                              : 'Nhận ca'}
+                          </span>
                         </button>
                         <button
+                          hidden={booking.offerKind === 'board'}
                           type="button"
                           disabled={workingId !== null}
                           onClick={() => {
@@ -407,6 +505,7 @@ export function CaregiverBookingsPage() {
               <div className="space-y-3">
                 {activeBookings.map((booking) => {
                   const isCancelling = cancellingId === booking.id;
+                  const needsArrival = booking.requiresArrival && booking.status === 'CONFIRMED';
                   const isRecordOpen = openRecordId === booking.id;
                   return (
                     <article
@@ -420,9 +519,18 @@ export function CaregiverBookingsPage() {
                               #{booking.id.slice(0, 8)}
                             </span>
                             <StatusDot status={booking.status} />
+                            {booking.paymentProvider === 'CASH' && (
+                              <span className="rounded-[6px] border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                                Thu tiền mặt
+                              </span>
+                            )}
                           </div>
                           <p className="flex items-center gap-2 font-mono text-[13px] tabular-nums text-ink-secondary">
-                            <Clock size={15} strokeWidth={1.5} className="shrink-0 text-ink-muted" />
+                            <Clock
+                              size={15}
+                              strokeWidth={1.5}
+                              className="shrink-0 text-ink-muted"
+                            />
                             <span>{formatShiftRange(booking.startTime, booking.endTime)}</span>
                           </p>
                         </div>
@@ -446,21 +554,81 @@ export function CaregiverBookingsPage() {
                             Ghi chú tình trạng
                           </p>
                           <p className="mt-1 text-[13px] leading-5 text-ink">
+                            {booking.serviceLat != null && booking.serviceLon != null && (
+                              <a
+                                className="text-sm font-medium text-accent-ink underline"
+                                href={`https://www.google.com/maps/dir/?api=1&destination=${booking.serviceLat},${booking.serviceLon}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Chỉ đường bằng Google Maps
+                              </a>
+                            )}
                             {booking.symptomNote}
                           </p>
                         </div>
                       )}
 
+                      <StaffPayment booking={booking} reload={loadData} now={now} />
                       <div className="mt-4 flex flex-wrap items-center gap-2">
-                        {booking.status === 'CONFIRMED' ? (
+                        {(!booking.billing ||
+                          (booking.paymentProvider !== 'CASH' &&
+                            booking.billing.stage === 'READY')) &&
+                          booking.status === 'ARRIVED' &&
+                          booking.arrivedAt &&
+                          now -
+                            Math.max(
+                              Date.parse(booking.startTime),
+                              Date.parse(booking.arrivedAt),
+                            ) >=
+                            900000 && (
+                            <button
+                              type="button"
+                              className="rounded-lg border border-hairline px-3 text-sm"
+                              disabled={workingId !== null}
+                              onClick={async () => {
+                                if (
+                                  !window.confirm(
+                                    booking.billing
+                                      ? 'Bạn đã liên hệ nhưng khách vắng mặt? Thao tác này kết thúc ca.'
+                                      : 'Bạn đã liên hệ nhưng khách vắng mặt? Thao tác này kết thúc ca và tính phí hủy.',
+                                  )
+                                )
+                                  return;
+                                setWorkingId(booking.id);
+                                try {
+                                  await bookingsApi.attendance(booking.id, 'customer-absent');
+                                  await loadData();
+                                } catch (e) {
+                                  setError(e instanceof Error ? e.message : 'Không thể báo vắng');
+                                } finally {
+                                  setWorkingId(null);
+                                }
+                              }}
+                            >
+                              Báo khách vắng mặt
+                            </button>
+                          )}
+                        {booking.status !== 'IN_PROGRESS' ? (
                           <>
                             <button
                               type="button"
-                              disabled={workingId !== null}
-                              onClick={() => void handleShiftAction(booking, 'checkIn')}
+                              disabled={
+                                workingId !== null ||
+                                booking.attendance?.evidencePending ||
+                                (!needsArrival &&
+                                  booking.billing?.stage === 'DEPOSIT' &&
+                                  booking.paymentProvider !== 'CASH') ||
+                                (needsArrival &&
+                                  !!booking.dispatch?.scheduled &&
+                                  !booking.dispatch.scheduled.confirmed)
+                              }
+                              onClick={() =>
+                                void handleShiftAction(booking, needsArrival ? 'arrive' : 'checkIn')
+                              }
                               className="inline-flex h-9 items-center gap-2 rounded-[8px] bg-accent px-4 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover disabled:opacity-60"
                             >
-                              Bắt đầu ca
+                              {needsArrival ? 'Đã đến · Xác minh GPS' : 'Bắt đầu ca'}
                             </button>
                             <button
                               type="button"
@@ -482,7 +650,9 @@ export function CaregiverBookingsPage() {
                               onClick={() => void handleShiftAction(booking, 'checkOut')}
                               className="inline-flex h-9 items-center gap-2 rounded-[8px] bg-accent px-4 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-accent-hover disabled:opacity-60"
                             >
-                              Hoàn tất ca
+                              {booking.paymentProvider === 'CASH'
+                                ? 'Hoàn tất & đã thu tiền mặt'
+                                : 'Hoàn tất ca'}
                             </button>
                             <button
                               type="button"
@@ -529,6 +699,8 @@ export function CaregiverBookingsPage() {
                         </div>
                       )}
 
+                      <ScheduledActions now={now} booking={booking} reload={loadData} />
+                      <ShiftPanel booking={booking} reload={loadData} />
                       {isRecordOpen && <CareRecordDrawer bookingId={booking.id} />}
                     </article>
                   );
@@ -559,6 +731,13 @@ export function CaregiverBookingsPage() {
                             #{booking.id.slice(0, 8)}
                           </span>
                           <StatusDot status={booking.status} />
+                          {booking.paymentProvider === 'CASH' &&
+                            booking.status === 'COMPLETED' &&
+                            booking.paymentStatus === 'PAID' && (
+                              <span className="rounded-[6px] border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                                Tiền mặt · {formatVnd(cashToCollect(booking))}
+                              </span>
+                            )}
                         </div>
                         <p className="font-mono text-[13px] tabular-nums text-ink-secondary">
                           {formatShiftRange(booking.startTime, booking.endTime)}

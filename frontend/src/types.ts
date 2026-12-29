@@ -3,11 +3,7 @@ export type Specialty = 'DOCTOR' | 'NURSE' | 'THERAPIST' | 'CAREGIVER';
 export type CaregiverStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'PAUSED' | 'SUSPENDED';
 export type EkycStatus = 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED';
 export type CertVerificationStatus =
-  | 'CHECKING'
-  | 'MATCH'
-  | 'NAME_MISMATCH'
-  | 'NOT_FOUND'
-  | 'UNABLE_TO_CHECK';
+  'CHECKING' | 'MATCH' | 'NAME_MISMATCH' | 'NOT_FOUND' | 'UNABLE_TO_CHECK';
 export type CertNameSource = 'EKYC' | 'AUTH';
 
 export interface EkycVerification {
@@ -77,6 +73,7 @@ export interface CareService {
 }
 
 export interface Promotion {
+  oncePerCustomer?: boolean;
   id: string;
   code: string;
   name: string;

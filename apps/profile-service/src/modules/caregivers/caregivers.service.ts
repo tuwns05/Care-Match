@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, MoreThanOrEqual, Repository } from 'typeorm';
+import { FindOptionsWhere, MoreThan, Repository } from 'typeorm';
 import { AppException, createPaginatedResult } from '@app/common';
 import {
   CaregiverStatus,
@@ -326,7 +326,7 @@ export class CaregiversService {
     if (query.updatedSince) {
       const since = new Date(query.updatedSince);
       if (!Number.isNaN(since.getTime())) {
-        where.updatedAt = MoreThanOrEqual(since);
+        where.updatedAt = MoreThan(since);
       }
     }
 

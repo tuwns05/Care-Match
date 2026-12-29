@@ -1,3 +1,5 @@
+import { LivenessService } from './liveness.service';
+import { EnrollmentScan } from './dto/ekyc.dto';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles } from '@app/common';
@@ -14,7 +16,20 @@ import { EkycService } from './ekyc.service';
 @ApiBearerAuth('bearer')
 @Controller('ekyc')
 export class EkycController {
-  constructor(private readonly ekycService: EkycService) {}
+  constructor(
+    private readonly ekycService: EkycService,
+    private liveness: LivenessService,
+  ) {}
+  @Roles(Role.CAREGIVER)
+  @Post('liveness/challenge')
+  challenge(@CurrentUser('sub') id: string) {
+    return this.liveness.challenge(id);
+  }
+  @Roles(Role.CAREGIVER)
+  @Post('liveness/scan')
+  scan(@CurrentUser('sub') id: string, @Body() dto: EnrollmentScan) {
+    return this.liveness.scan(id, dto);
+  }
 
   @Roles(Role.CAREGIVER)
   @Post('ocr')
@@ -32,7 +47,9 @@ export class EkycController {
 
   @Roles(Role.CAREGIVER)
   @Post('verify')
-  @ApiOperation({ summary: 'Gửi hồ sơ eKYC 4 bước (CCCD 2 mặt, liveness 5 động tác, thông tin đã kiểm tra)' })
+  @ApiOperation({
+    summary: 'Gửi hồ sơ eKYC 4 bước (CCCD 2 mặt, xác minh người thật, thông tin đã kiểm tra)',
+  })
   verifyForCaregiver(@CurrentUser('sub') userId: string, @Body() dto: SubmitEkycDto) {
     return this.ekycService.verifyForCaregiver(userId, dto);
   }

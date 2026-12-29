@@ -1,3 +1,4 @@
+import { LivenessService } from './liveness.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { EkycVerificationEntity } from './entities/ekyc-verification.entity';
@@ -13,6 +14,7 @@ import { LocalEkycProvider } from './providers/local-ekyc.provider';
   imports: [TypeOrmModule.forFeature([EkycVerificationEntity])],
   controllers: [EkycController, EkycInternalController],
   providers: [
+    LivenessService,
     EkycService,
     CccdOcrService,
     FaceMatchService,

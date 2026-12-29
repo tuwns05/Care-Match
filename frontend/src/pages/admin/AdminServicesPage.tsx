@@ -1,4 +1,5 @@
-import { EyeOff, Pencil, Plus, X } from 'lucide-react';
+import { TemplateEditor } from '../ShiftPanel';
+import { EyeOff, Pencil, Plus, RotateCcw, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   catalogApi,
@@ -6,6 +7,7 @@ import {
   type CreateServiceInput,
 } from '../../api/catalog.api';
 import { CodeTag } from '../../components/CodeTag';
+import { StatusDot } from '../../components/StatusDot';
 import {
   formatRequiredCertLabel,
   formatVnd,
@@ -13,9 +15,24 @@ import {
   MEDICAL_CREDENTIAL_OPTIONS,
   UNIT_TYPE_LABELS,
   type CareService,
+  type Promotion,
 } from '../../types';
 
 type RoleFilter = 'ALL' | 'CAREGIVER' | 'MEDICAL';
+
+const EMPTY_PROMO: CreatePromotionInput = {
+  code: '',
+  name: '',
+  discountType: 'FIXED',
+  discountValue: 50000,
+  startAt: '',
+  endAt: '',
+};
+
+function toDateInput(value?: string | null): string {
+  if (!value) return '';
+  return value.slice(0, 10);
+}
 
 const EMPTY_SVC: CreateServiceInput = {
   code: '',
@@ -55,20 +72,23 @@ export function AdminServicesPage() {
   const [svcForm, setSvcForm] = useState<CreateServiceInput>(EMPTY_SVC);
   const [saving, setSaving] = useState(false);
 
-  const [promoForm, setPromoForm] = useState<CreatePromotionInput>({
-    code: '',
-    name: '',
-    discountType: 'FIXED',
-    discountValue: 50000,
-  });
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
+  const [showPromoForm, setShowPromoForm] = useState(false);
+  const [editingPromoId, setEditingPromoId] = useState<string | null>(null);
+  const [savingPromo, setSavingPromo] = useState(false);
+  const [promoForm, setPromoForm] = useState<CreatePromotionInput>(EMPTY_PROMO);
 
   const load = useCallback(async () => {
     try {
-      const res = await catalogApi.listServices(1, 100);
-      setServices(res.items);
+      const [svcRes, promoRes] = await Promise.all([
+        catalogApi.listServices(1, 100),
+        catalogApi.listPromotions(1, 50),
+      ]);
+      setServices(svcRes.items);
+      setPromotions(promoRes.items);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tải danh mục dịch vụ');
+      setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu danh mục');
     } finally {
       setLoading(false);
     }
@@ -76,16 +96,16 @@ export function AdminServicesPage() {
 
   useEffect(() => {
     let active = true;
-    catalogApi
-      .listServices(1, 100)
-      .then((res) => {
+    Promise.all([catalogApi.listServices(1, 100), catalogApi.listPromotions(1, 50)])
+      .then(([svcRes, promoRes]) => {
         if (!active) return;
-        setServices(res.items);
+        setServices(svcRes.items);
+        setPromotions(promoRes.items);
         setError(null);
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : 'Không thể tải danh mục dịch vụ');
+        setError(err instanceof Error ? err.message : 'Không thể tải dữ liệu danh mục');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -200,19 +220,73 @@ export function AdminServicesPage() {
     }
   };
 
-  const handleCreatePromo = async (e: FormEvent) => {
+  const openCreatePromoForm = () => {
+    setEditingPromoId(null);
+    setPromoForm(EMPTY_PROMO);
+    setShowPromoForm(true);
+  };
+
+  const openEditPromoForm = (promo: Promotion) => {
+    setEditingPromoId(promo.id);
+    setPromoForm({
+      code: promo.code,
+      oncePerCustomer: promo.oncePerCustomer,
+      name: promo.name,
+      discountType: promo.discountType === 'PERCENT' ? 'PERCENT' : 'FIXED',
+      discountValue: promo.discountValue,
+      startAt: toDateInput(promo.startAt),
+      endAt: toDateInput(promo.endAt),
+    });
+    setShowPromoForm(true);
+  };
+
+  const handleSavePromo = async (e: FormEvent) => {
     e.preventDefault();
+    setSavingPromo(true);
     setError(null);
     setMessage(null);
     try {
-      await catalogApi.createPromotion({
-        ...promoForm,
+      const payload: CreatePromotionInput = {
+        oncePerCustomer: !!promoForm.oncePerCustomer,
+        code: promoForm.code.trim().toUpperCase(),
+        name: promoForm.name.trim(),
+        discountType: promoForm.discountType,
         discountValue: Number(promoForm.discountValue),
-      });
-      setPromoForm({ code: '', name: '', discountType: 'FIXED', discountValue: 50000 });
-      setMessage('Đã tạo mã khuyến mãi mới');
+        startAt: promoForm.startAt ? promoForm.startAt : '',
+        endAt: promoForm.endAt ? promoForm.endAt : '',
+      };
+      if (editingPromoId) {
+        await catalogApi.updatePromotion(editingPromoId, payload);
+        setMessage('Đã cập nhật mã khuyến mãi');
+      } else {
+        await catalogApi.createPromotion(payload);
+        setMessage('Đã tạo mã khuyến mãi mới');
+      }
+      setShowPromoForm(false);
+      setEditingPromoId(null);
+      setPromoForm(EMPTY_PROMO);
+      await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Không thể tạo mã khuyến mãi');
+      setError(err instanceof Error ? err.message : 'Không thể lưu mã khuyến mãi');
+    } finally {
+      setSavingPromo(false);
+    }
+  };
+
+  const handleTogglePromo = async (promo: Promotion) => {
+    setError(null);
+    setMessage(null);
+    try {
+      if (promo.isActive) {
+        await catalogApi.hidePromotion(promo.id);
+        setMessage(`Đã ẩn mã khuyến mãi ${promo.code}`);
+      } else {
+        await catalogApi.updatePromotion(promo.id, { isActive: true });
+        setMessage(`Đã bật lại mã khuyến mãi ${promo.code}`);
+      }
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Không thể cập nhật trạng thái khuyến mãi');
     }
   };
 
@@ -511,6 +585,7 @@ export function AdminServicesPage() {
                       </CodeTag>
                     </div>
                     <p className="text-[15px] font-medium text-ink">{svc.name}</p>
+                    <TemplateEditor id={svc.id} />
                     {svc.description && (
                       <p className="text-[13px] text-ink-secondary">{svc.description}</p>
                     )}
@@ -546,59 +621,237 @@ export function AdminServicesPage() {
         </div>
       )}
 
-      <form
-        onSubmit={handleCreatePromo}
-        className="space-y-4 rounded-[16px] border border-hairline bg-page p-5 sm:p-6"
-      >
-        <h2 className="text-[17px] font-medium text-ink">Tạo mã khuyến mãi</h2>
-        <div className="grid gap-3 sm:grid-cols-12">
-          <input
-            type="text"
-            required
-            value={promoForm.code}
-            onChange={(e) => setPromoForm({ ...promoForm, code: e.target.value })}
-            placeholder="Mã (vd: CARE50K)"
-            className="h-11 rounded-[10px] border border-hairline-strong bg-surface px-3 font-mono text-[13px] text-ink sm:col-span-3"
-          />
-          <input
-            type="text"
-            required
-            value={promoForm.name}
-            onChange={(e) => setPromoForm({ ...promoForm, name: e.target.value })}
-            placeholder="Tên chương trình"
-            className="h-11 rounded-[10px] border border-hairline-strong bg-surface px-3 text-[14px] text-ink sm:col-span-4"
-          />
-          <select
-            value={promoForm.discountType}
-            onChange={(e) =>
-              setPromoForm({
-                ...promoForm,
-                discountType: e.target.value as 'FIXED' | 'PERCENT',
-              })
-            }
-            className="h-11 rounded-[10px] border border-hairline-strong bg-surface px-3 text-[14px] text-ink sm:col-span-2"
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-baseline gap-2.5">
+            <h2 className="text-[20px] font-medium tracking-[-0.015em] text-ink">Mã khuyến mãi</h2>
+            <span className="font-mono text-[13px] tabular-nums text-ink-muted">
+              {promotions.length} mã
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={openCreatePromoForm}
+            className="inline-flex h-10 items-center gap-2 rounded-[10px] border border-accent-border bg-accent-soft px-4 text-[13px] font-medium text-accent-ink hover:bg-surface-tint"
           >
-            <option value="FIXED">VNĐ</option>
-            <option value="PERCENT">%</option>
-          </select>
-          <input
-            type="number"
-            min={0}
-            required
-            value={promoForm.discountValue}
-            onChange={(e) =>
-              setPromoForm({ ...promoForm, discountValue: Number(e.target.value) })
-            }
-            className="h-11 rounded-[10px] border border-hairline-strong bg-surface px-3 font-mono text-[14px] tabular-nums text-ink sm:col-span-3"
-          />
+            <Plus size={15} strokeWidth={1.5} />
+            <span>Tạo mã mới</span>
+          </button>
         </div>
-        <button
-          type="submit"
-          className="inline-flex h-10 items-center rounded-[8px] border border-accent-border bg-accent-soft px-4 text-[14px] font-medium text-accent-ink hover:bg-surface-tint"
-        >
-          Tạo mã khuyến mãi
-        </button>
-      </form>
+
+        {showPromoForm && (
+          <form
+            onSubmit={handleSavePromo}
+            className="space-y-4 rounded-[16px] border border-accent-border bg-page p-5 sm:p-6"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-[16px] font-medium text-ink">
+                {editingPromoId ? 'Sửa mã khuyến mãi' : 'Tạo mã khuyến mãi mới'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowPromoForm(false)}
+                aria-label="Đóng biểu mẫu khuyến mãi"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] text-ink-muted hover:bg-surface"
+              >
+                <X size={16} strokeWidth={1.5} />
+              </button>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-12">
+              <div className="space-y-1.5 sm:col-span-4">
+                <label className="block text-[13px] font-medium text-ink">Mã khuyến mãi</label>
+                <input
+                  type="text"
+                  required
+                  value={promoForm.code}
+                  onChange={(e) =>
+                    setPromoForm({ ...promoForm, code: e.target.value.toUpperCase() })
+                  }
+                  placeholder="VD: CARE50K"
+                  className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface px-3 font-mono text-[13px] text-ink"
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-8">
+                <label className="block text-[13px] font-medium text-ink">Tên chương trình</label>
+                <input
+                  type="text"
+                  required
+                  value={promoForm.name}
+                  onChange={(e) => setPromoForm({ ...promoForm, name: e.target.value })}
+                  placeholder="Giảm 50.000đ cho đơn đầu tiên"
+                  className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface px-3 text-[14px] text-ink"
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-3">
+                <label className="block text-[13px] font-medium text-ink">Loại giảm giá</label>
+                <select
+                  value={promoForm.discountType}
+                  onChange={(e) =>
+                    setPromoForm({
+                      ...promoForm,
+                      discountType: e.target.value as 'FIXED' | 'PERCENT',
+                    })
+                  }
+                  className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface px-3 text-[14px] text-ink"
+                >
+                  <option value="FIXED">Số tiền (VNĐ)</option>
+                  <option value="PERCENT">Phần trăm (%)</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-3">
+                <label className="block text-[13px] font-medium text-ink">Giá trị giảm</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={promoForm.discountType === 'PERCENT' ? 100 : undefined}
+                  required
+                  value={promoForm.discountValue}
+                  onChange={(e) =>
+                    setPromoForm({ ...promoForm, discountValue: Number(e.target.value) })
+                  }
+                  className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface px-3 font-mono text-[14px] tabular-nums text-ink"
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-3">
+                <label className="block text-[13px] font-medium text-ink">Ngày bắt đầu</label>
+                <input
+                  type="date"
+                  value={promoForm.startAt || ''}
+                  onChange={(e) => setPromoForm({ ...promoForm, startAt: e.target.value })}
+                  className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface px-3 font-mono text-[13px] text-ink"
+                />
+              </div>
+
+              <div className="space-y-1.5 sm:col-span-3">
+                <label className="block text-[13px] font-medium text-ink">Ngày kết thúc</label>
+                <input
+                  type="date"
+                  value={promoForm.endAt || ''}
+                  onChange={(e) => setPromoForm({ ...promoForm, endAt: e.target.value })}
+                  className="h-11 w-full rounded-[10px] border border-hairline-strong bg-surface px-3 font-mono text-[13px] text-ink"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!promoForm.oncePerCustomer}
+                onChange={(e) => setPromoForm({ ...promoForm, oncePerCustomer: e.target.checked })}
+              />
+              Mỗi khách chỉ dùng một lần
+            </label>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={savingPromo}
+                className="inline-flex h-10 items-center rounded-[8px] bg-accent px-4 text-[14px] font-medium text-white hover:bg-accent-hover disabled:opacity-60"
+              >
+                {savingPromo ? 'Đang lưu' : editingPromoId ? 'Cập nhật mã' : 'Tạo mã khuyến mãi'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPromoForm(false)}
+                className="inline-flex h-10 items-center rounded-[8px] border border-hairline px-4 text-[14px] font-medium text-ink-secondary hover:bg-surface"
+              >
+                Hủy
+              </button>
+            </div>
+          </form>
+        )}
+
+        {loading ? (
+          <p className="text-[14px] text-ink-muted">Đang tải danh sách mã khuyến mãi</p>
+        ) : promotions.length === 0 ? (
+          <div className="rounded-[16px] border border-hairline bg-page p-8 text-center text-[14px] text-ink-muted">
+            Chưa có mã khuyến mãi nào
+          </div>
+        ) : (
+          <div className="overflow-hidden rounded-[16px] border border-hairline bg-page">
+            <div className="divide-y divide-hairline">
+              {promotions.map((promo) => {
+                const startLabel = promo.startAt
+                  ? new Date(promo.startAt).toLocaleDateString('vi-VN')
+                  : null;
+                const endLabel = promo.endAt
+                  ? new Date(promo.endAt).toLocaleDateString('vi-VN')
+                  : null;
+                const periodLabel =
+                  startLabel && endLabel
+                    ? `${startLabel} – ${endLabel}`
+                    : startLabel
+                      ? `Từ ${startLabel}`
+                      : endLabel
+                        ? `Đến ${endLabel}`
+                        : 'Không giới hạn thời gian';
+                return (
+                  <div
+                    key={promo.id}
+                    className={`flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between ${
+                      promo.isActive ? '' : 'bg-surface/40 opacity-75'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <CodeTag>{promo.code}</CodeTag>
+                        <StatusDot
+                          status={promo.isActive ? 'ACTIVE' : 'INACTIVE'}
+                          label={promo.isActive ? 'Đang áp dụng' : 'Đã ẩn'}
+                        />
+                      </div>
+                      <p className="text-[15px] font-medium text-ink">{promo.name}</p>
+                      <p className="font-mono text-[12px] tabular-nums text-ink-muted">
+                        {periodLabel}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-4 sm:justify-end">
+                      <span className="font-mono text-[14px] font-medium tabular-nums text-accent-ink">
+                        {promo.discountType === 'PERCENT'
+                          ? `-${promo.discountValue}%`
+                          : `-${formatVnd(promo.discountValue)}`}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditPromoForm(promo)}
+                          aria-label={`Sửa ${promo.code}`}
+                          title="Sửa mã khuyến mãi"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-[8px] text-ink-muted hover:bg-surface hover:text-ink"
+                        >
+                          <Pencil size={15} strokeWidth={1.5} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleTogglePromo(promo)}
+                          aria-label={promo.isActive ? `Ẩn ${promo.code}` : `Bật lại ${promo.code}`}
+                          title={promo.isActive ? 'Ẩn mã khuyến mãi' : 'Bật lại mã khuyến mãi'}
+                          className={`inline-flex h-9 w-9 items-center justify-center rounded-[8px] text-ink-muted ${
+                            promo.isActive
+                              ? 'hover:bg-status-err/10 hover:text-status-err'
+                              : 'hover:bg-accent-soft hover:text-accent-ink'
+                          }`}
+                        >
+                          {promo.isActive ? (
+                            <EyeOff size={15} strokeWidth={1.5} />
+                          ) : (
+                            <RotateCcw size={15} strokeWidth={1.5} />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { BookingFunds } from '../BookingFunds';
+import { ClaimReview } from '../Claims';
 import { RefreshCcw, WalletCards } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../../api/client';
@@ -24,7 +26,7 @@ export function AdminWalletPage() {
     setLoading(true);
     try {
       const result = await fetchWallet();
-      setBalance(result.wallet.balance);
+      setBalance(result.wallet.balance - (result.wallet.debt ?? 0));
       setTransactions(result.transactions.items);
       setError('');
     } catch (err) {
@@ -39,7 +41,7 @@ export function AdminWalletPage() {
     void fetchWallet()
       .then((result) => {
         if (!active) return;
-        setBalance(result.wallet.balance);
+        setBalance(result.wallet.balance - (result.wallet.debt ?? 0));
         setTransactions(result.transactions.items);
         setError('');
       })
@@ -59,14 +61,14 @@ export function AdminWalletPage() {
     <div className="animate-page-enter space-y-6">
       <div>
         <p className="text-[13px] font-medium text-accent-ink">Quản trị hệ thống</p>
-        <h1 className="mt-1 text-[28px] font-medium tracking-[-0.02em] text-ink">
-          Ví nền tảng
-        </h1>
+        <h1 className="mt-1 text-[28px] font-medium tracking-[-0.02em] text-ink">Ví nền tảng</h1>
         <p className="mt-1 text-[14px] text-ink-secondary">
           Theo dõi phần doanh thu 15% được giữ lại từ các lịch khám hoàn tất
         </p>
       </div>
 
+      <BookingFunds admin reload={loadWallet} />
+      <ClaimReview reload={loadWallet} />
       {error && (
         <div className="rounded-[12px] border border-status-err/25 bg-status-err/5 px-4 py-3 text-[14px] text-status-err">
           {error}
@@ -121,8 +123,15 @@ export function AdminWalletPage() {
                     {STATUS_LABELS[transaction.status]}
                   </p>
                 </div>
-                <p className="shrink-0 text-[14px] font-semibold text-emerald-700">
-                  +{formatVnd(transaction.amount)}
+                <p
+                  className={
+                    Number(transaction.metadata?.delta) < 0
+                      ? 'shrink-0 font-semibold text-red-700'
+                      : 'shrink-0 font-semibold text-emerald-700'
+                  }
+                >
+                  {Number(transaction.metadata?.delta) < 0 ? '−' : '+'}
+                  {formatVnd(transaction.amount)}
                 </p>
               </div>
             ))}

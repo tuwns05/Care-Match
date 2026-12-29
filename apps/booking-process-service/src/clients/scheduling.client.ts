@@ -44,14 +44,37 @@ export class SchedulingClient {
     return (process.env.SCHEDULING_SERVICE_URL || 'http://127.0.0.1:3004').replace(/\/+$/, '');
   }
 
-  async getAvailableCaregivers(start: string, end: string): Promise<AvailableCaregiversResponse> {
+  async getAvailableCaregivers(
+    start: string,
+    end: string,
+    bookingId?: string,
+  ): Promise<AvailableCaregiversResponse> {
     return this.httpClient.request<AvailableCaregiversResponse>({
       method: 'GET',
       url: `${this.getBaseUrl()}/internal/schedules/available-caregivers`,
-      params: { start, end },
+      params: { start, end, bookingId },
     });
   }
 
+  assign(
+    slots: HoldScheduleParams[],
+    reserve: boolean,
+    instant = false,
+    generated = false,
+    move = false,
+  ) {
+    return this.httpClient.request<string[]>({
+      method: 'POST',
+      url: `${this.getBaseUrl()}/internal/schedules/assign`,
+      data: { slots, reserve, instant, generated, move },
+    });
+  }
+  free(id: string) {
+    return this.httpClient.request<{ startTime: string; endTime: string }[]>({
+      method: 'GET',
+      url: `${this.getBaseUrl()}/internal/schedules/free/${id}`,
+    });
+  }
   async hold(params: HoldScheduleParams): Promise<ScheduleLockResponse> {
     return this.httpClient.request<ScheduleLockResponse>({
       method: 'POST',
@@ -69,11 +92,15 @@ export class SchedulingClient {
     });
   }
 
-  async release(bookingId: string, caregiverId?: string): Promise<ReleaseScheduleResponse> {
+  async release(
+    bookingId: string,
+    caregiverId?: string,
+    cancelConfirmed = false,
+  ): Promise<ReleaseScheduleResponse> {
     return this.httpClient.request<ReleaseScheduleResponse>({
       method: 'POST',
       url: `${this.getBaseUrl()}/internal/schedules/release`,
-      data: { bookingId, ...(caregiverId ? { caregiverId } : {}) },
+      data: { bookingId, cancelConfirmed, ...(caregiverId ? { caregiverId } : {}) },
     });
   }
 

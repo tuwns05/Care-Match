@@ -11,10 +11,20 @@ export interface SubmitEkycInput {
   frontImage: string;
   backImage: string;
   selfieImage: string;
-  livenessChallenges: string[];
+  livenessProof: string;
 }
 
 export const ekycApi = {
+  challenge: () =>
+    apiRequest<import('../hooks/useFaceLiveness').Challenge>('/ekyc/liveness/challenge', {
+      method: 'POST',
+      body: {},
+    }),
+  scan: (challenge: string, frames: string[]) =>
+    apiRequest<{ proof: string }>('/ekyc/liveness/scan', {
+      method: 'POST',
+      body: { challenge, frames },
+    }),
   getMe: () => apiRequest<EkycVerification>('/ekyc/me'),
 
   ocr: (body: { frontImage: string; backImage: string }) =>

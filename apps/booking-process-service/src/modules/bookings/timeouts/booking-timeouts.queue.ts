@@ -30,6 +30,27 @@ export class BookingTimeoutsService {
     private readonly queue: Queue,
   ) {}
 
+  async scheduleReleaseRetry(bookingId: string) {
+    await this.scheduleRetry('release-wallet-hold', bookingId);
+  }
+
+  async scheduleCancellationRetry(bookingId: string) {
+    await this.scheduleRetry('release-cancelled-schedule', bookingId);
+  }
+
+  private async scheduleRetry(name: string, bookingId: string) {
+    await this.queue.add(
+      name,
+      { bookingId },
+      {
+        jobId: `${name}-${bookingId}`,
+        attempts: 12,
+        backoff: { type: 'exponential', delay: 5000 },
+        removeOnComplete: true,
+      },
+    );
+  }
+
   async scheduleInviteTimeout(
     bookingId: string,
     inviteIndex: number,

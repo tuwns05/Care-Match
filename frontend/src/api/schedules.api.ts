@@ -15,6 +15,7 @@ export interface CaregiverSchedule {
 }
 
 export interface CreateScheduleInput {
+  weeks?: number;
   workDate: string;
   startTime: string;
   endTime: string;

@@ -5,6 +5,13 @@ export interface WalletInfo {
   id: string;
   userId: string;
   balance: number;
+  heldBalance?: number;
+  waitingIncome?: number;
+  disputedIncome?: number;
+  debt?: number;
+  customerDue?: number;
+  pendingFees?: number;
+  committedFees?: number;
   currency: string;
   createdAt: string;
   updatedAt: string;
@@ -13,13 +20,7 @@ export interface WalletInfo {
 export interface WalletTransaction {
   id: string;
   userId: string;
-  type:
-    | 'TOP_UP'
-    | 'WITHDRAWAL'
-    | 'PAYMENT'
-    | 'REFUND'
-    | 'BOOKING_PAYOUT'
-    | 'PLATFORM_FEE';
+  type: 'TOP_UP' | 'WITHDRAWAL' | 'PAYMENT' | 'REFUND' | 'BOOKING_PAYOUT' | 'PLATFORM_FEE';
   status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'REJECTED' | 'CANCELLED';
   amount: number;
   balanceBefore: number | null;

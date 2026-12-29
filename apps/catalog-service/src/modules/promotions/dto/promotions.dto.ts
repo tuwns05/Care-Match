@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 
 export class ValidatePromotionQueryDto {
   @ApiProperty({ example: 'WELCOME50K' })
@@ -10,6 +10,8 @@ export class ValidatePromotionQueryDto {
 }
 
 export class CreatePromotionDto {
+  @IsOptional() @IsBoolean() oncePerCustomer?: boolean;
+
   @ApiProperty({ example: 'WELCOME50K' })
   @IsString()
   @IsNotEmpty()
@@ -22,7 +24,7 @@ export class CreatePromotionDto {
 
   @ApiProperty({ example: 'FIXED', enum: ['PERCENT', 'FIXED'] })
   @IsString()
-  @IsNotEmpty()
+  @IsIn(['PERCENT', 'FIXED'])
   discountType: string;
 
   @ApiProperty({ example: 50000 })
@@ -42,4 +44,9 @@ export class CreatePromotionDto {
   endAt?: string;
 }
 
-export class UpdatePromotionDto extends PartialType(CreatePromotionDto) {}
+export class UpdatePromotionDto extends PartialType(CreatePromotionDto) {
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+}

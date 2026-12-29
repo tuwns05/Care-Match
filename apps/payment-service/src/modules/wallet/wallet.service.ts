@@ -1,3 +1,5 @@
+import { applyDebt, obligations, platformId } from './booking-ledger';
+import { missing } from './ledger.policy';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -14,9 +16,10 @@ import { WalletEntity } from './entities/wallet.entity';
 import { WalletTransactionEntity } from './entities/wallet-transaction.entity';
 import { PayosProvider } from '../payments/providers/payos.provider';
 import { PaymentEntity } from '../payments/entities/payment.entity';
+import { BookingFundsDto } from '../payments/dto/payments.dto';
 import { BookingSettlementDto } from './dto/booking-settlement.dto';
 
-export const PLATFORM_ADMIN_WALLET_USER_ID = '00000000-0000-0000-0000-000000000001';
+export const PLATFORM_ADMIN_WALLET_USER_ID = platformId;
 
 @Injectable()
 export class WalletService {
@@ -46,8 +49,18 @@ export class WalletService {
       skip,
       take: query.limit,
     });
+    const held = await this.transactionRepo
+      .createQueryBuilder('tx')
+      .select('SUM(tx.amount)', 'amount')
+      .where({ userId, type: 'PAYMENT', provider: 'WALLET', status: 'PENDING' })
+      .getRawOne<{ amount: string | null }>();
     return {
-      wallet: this.sanitizeWallet(wallet),
+      wallet: {
+        ...this.sanitizeWallet(wallet),
+        ...(await obligations(this.dataSource.manager, userId)),
+        debt: Number(wallet.debt),
+        heldBalance: Number(held?.amount ?? 0),
+      },
       transactions: createPaginatedResult(
         items.map((item) => this.sanitizeTransaction(item)),
         total,
@@ -99,6 +112,8 @@ export class WalletService {
           'Không tìm thấy thanh toán hoàn tất của lịch khám',
         );
       }
+      if (payment.providerPayload?.kind === 'complete' || payment.providerPayload?.kind === 'fee')
+        throw new AppException(409, 'LEDGER_SETTLED', 'Ca đã quyết toán theo sổ thu nhập');
       if (Number(payment.amount) !== dto.amount) {
         throw new AppException(
           HttpStatus.CONFLICT,
@@ -369,10 +384,11 @@ export class WalletService {
       const balanceAfter = balanceBefore + paidAmount;
       wallet.balance = String(balanceAfter);
       await walletRepo.save(wallet);
+      await applyDebt(queryRunner.manager, wallet);
 
       transaction.status = 'COMPLETED';
       transaction.balanceBefore = String(balanceBefore);
-      transaction.balanceAfter = String(balanceAfter);
+      transaction.balanceAfter = wallet.balance;
       transaction.metadata = { ...transaction.metadata, ...reconciliation };
       await txRepo.save(transaction);
       await queryRunner.commitTransaction();
@@ -442,10 +458,11 @@ export class WalletService {
       const balanceAfter = balanceBefore + result.amount;
       wallet.balance = String(balanceAfter);
       await walletRepo.save(wallet);
+      await applyDebt(queryRunner.manager, wallet);
 
       transaction.status = 'COMPLETED';
       transaction.balanceBefore = String(balanceBefore);
-      transaction.balanceAfter = String(balanceAfter);
+      transaction.balanceAfter = wallet.balance;
       transaction.metadata = { ...transaction.metadata, webhook: payload };
       await queryRunner.manager.getRepository(WalletTransactionEntity).save(transaction);
       await queryRunner.commitTransaction();
@@ -456,6 +473,106 @@ export class WalletService {
     } finally {
       await queryRunner.release();
     }
+  }
+
+  // balance is spendable. A pending PAYMENT reserves funds without recording a completed payment.
+  async bookingFunds({ customerId, bookingId, amount, action }: BookingFundsDto) {
+    if (!Number.isSafeInteger(amount) || amount < 1) {
+      throw new AppException(400, 'INVALID_HOLD_AMOUNT', 'Số tiền tạm giữ không hợp lệ');
+    }
+    const reference = `WALLET-PAY-${bookingId}`;
+    return this.dataSource.transaction(async (manager) => {
+      const wallets = manager.getRepository(WalletEntity);
+      const transactions = manager.getRepository(WalletTransactionEntity);
+      const wallet = await wallets.findOne({
+        where: { userId: customerId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!wallet) {
+        if (action === 'release') return { status: 'RELEASED' };
+        throw new AppException(400, 'INSUFFICIENT_BALANCE', 'Số dư ví không đủ');
+      }
+      const tx = await transactions.findOne({ where: { reference } });
+      if (
+        tx &&
+        (tx.userId !== customerId ||
+          Number(tx.amount) !== amount ||
+          tx.type !== 'PAYMENT' ||
+          tx.metadata?.reserved !== true)
+      ) {
+        throw new AppException(409, 'HOLD_MISMATCH', 'Thông tin tạm giữ không khớp');
+      }
+      const target = { hold: 'PENDING', capture: 'COMPLETED', release: 'CANCELLED' } as const;
+      if (tx?.status === target[action]) return { status: tx.status };
+      if (tx && tx.status !== 'PENDING') {
+        throw new AppException(409, 'HOLD_CLOSED', 'Khoản tạm giữ đã được xử lý');
+      }
+      const balance = Number(wallet.balance);
+      if (action === 'hold') {
+        if (balance < amount) {
+          throw new AppException(400, 'INSUFFICIENT_BALANCE', 'Số dư ví không đủ');
+        }
+        wallet.balance = String(balance - amount);
+        await wallets.save(wallet);
+        await transactions.insert({
+          userId: customerId,
+          reference,
+          amount: String(amount),
+          type: 'PAYMENT',
+          status: 'PENDING',
+          provider: 'WALLET',
+          balanceBefore: String(balance),
+          balanceAfter: wallet.balance,
+          metadata: { bookingId, reserved: true },
+          description: `Tạm giữ cho đơn ${bookingId}`,
+        });
+        return { status: 'PENDING' };
+      }
+      if (action === 'release') {
+        if (tx) {
+          wallet.balance = String(balance + amount);
+          await wallets.save(wallet);
+          tx.status = 'CANCELLED';
+          tx.description = `Đã giải phóng tiền tạm giữ cho đơn ${bookingId}`;
+          tx.metadata = {
+            ...tx.metadata,
+            releasedAt: new Date().toISOString(),
+            releasedBalance: wallet.balance,
+          };
+          await transactions.save(tx);
+        } else {
+          // A release can arrive before the original hold after an HTTP timeout.
+          await transactions.insert({
+            userId: customerId,
+            reference,
+            amount: String(amount),
+            type: 'PAYMENT',
+            status: 'CANCELLED',
+            provider: 'WALLET',
+            balanceBefore: wallet.balance,
+            balanceAfter: wallet.balance,
+            metadata: { bookingId, reserved: true },
+            description: `Đã hủy yêu cầu tạm giữ cho đơn ${bookingId}`,
+          });
+        }
+        return { status: 'CANCELLED' };
+      }
+      if (!tx || action !== 'capture') {
+        throw new AppException(409, 'HOLD_REQUIRED', 'Không có khoản tạm giữ hợp lệ');
+      }
+      await manager.getRepository(PaymentEntity).insert({
+        bookingId,
+        customerId,
+        amount: tx.amount,
+        provider: 'WALLET',
+        transactionRef: reference,
+        status: 'COMPLETED',
+      });
+      tx.status = 'COMPLETED';
+      tx.description = `Thanh toán đơn đặt lịch ${bookingId}`;
+      await transactions.save(tx);
+      return { status: 'COMPLETED' };
+    });
   }
 
   async payForBooking(userId: string, bookingId: string, amount: number) {
@@ -482,6 +599,12 @@ export class WalletService {
 
       const txRepo = queryRunner.manager.getRepository(WalletTransactionEntity);
       const existingTransaction = await txRepo.findOne({ where: { reference } });
+      if (
+        existingTransaction &&
+        (existingTransaction.userId !== userId || existingTransaction.status !== 'COMPLETED')
+      ) {
+        throw new AppException(409, 'WALLET_PAYMENT_CONFLICT', 'Đơn đã có giao dịch ví');
+      }
       if (existingTransaction?.status === 'COMPLETED') {
         if (Number(existingTransaction.amount) !== amount) {
           throw new AppException(
@@ -652,6 +775,17 @@ export class WalletService {
         .where('wallet.userId = :userId', { userId })
         .getOne();
       if (!wallet) wallet = walletRepo.create({ userId, balance: '0', currency: 'VND' });
+      const liability = await obligations(queryRunner.manager, userId);
+      if (
+        Number(wallet.debt) > 0 ||
+        liability.customerDue > 0 ||
+        missing(Number(wallet.balance), 0, liability.committedFees, dto.amount) > 0
+      )
+        throw new AppException(
+          409,
+          'DEBT_OR_COMMITMENTS',
+          'Cần thanh toán nợ hoặc giữ đủ hạn mức cho các ca tiền mặt đã nhận',
+        );
       if (Number(wallet.balance) < dto.amount) {
         throw new AppException(HttpStatus.BAD_REQUEST, 'INSUFFICIENT_BALANCE', 'Số dư ví không đủ');
       }

@@ -3,6 +3,7 @@ import { MatchCandidate, MatchResult, ScoreBreakdown } from '@app/contracts';
 export { MatchCandidate, ScoreBreakdown };
 
 export interface MatchRequest {
+  allCandidates?: boolean;
   serviceId: string;
   serviceName: string;
   requiredCertCode: string;

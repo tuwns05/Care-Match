@@ -1,3 +1,4 @@
+import { LivenessService } from './liveness.service';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -50,6 +51,7 @@ export class EkycService {
     private readonly ekycProvider: EkycProvider,
     private readonly cccdOcrService: CccdOcrService,
     private readonly faceMatchService: FaceMatchService,
+    private liveness: LivenessService,
   ) {}
 
   async extractOcr(dto: OcrCccdDto): Promise<CccdOcrResult> {
@@ -87,7 +89,11 @@ export class EkycService {
     const trimmedName = dto.fullName.trim();
     const trimmedAddress = dto.address.trim();
     const trimmedIssuePlace = dto.issuePlace.trim();
-    const challenges = Array.isArray(dto.livenessChallenges) ? dto.livenessChallenges : [];
+    const { challenges, score } = await this.liveness.consume(
+      userId,
+      dto.livenessProof,
+      dto.selfieImage,
+    );
 
     const [ocrResult, faceMatch] = await Promise.all([
       this.cccdOcrService.extract(dto.frontImage, dto.backImage),
@@ -104,7 +110,7 @@ export class EkycService {
       frontImage: dto.frontImage,
       backImage: dto.backImage,
       selfieImage: dto.selfieImage,
-      livenessChallenges: challenges,
+      livenessScore: score,
       ocrResult,
       faceMatch,
     });

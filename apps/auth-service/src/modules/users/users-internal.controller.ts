@@ -20,6 +20,8 @@ export class UsersInternalController {
     return {
       id: user.id,
       fullName: user.fullName,
+      phone: user.phone,
+      avatarUrl: user.avatarUrl,
       role: user.role,
       status: user.status,
     };

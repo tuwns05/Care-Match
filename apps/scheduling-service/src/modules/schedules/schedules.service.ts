@@ -1,10 +1,11 @@
 import { HttpStatus, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import Redis from 'ioredis';
-import { Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
 import { AppException } from '@app/common';
 import { ScheduleStatus } from '@app/contracts';
 import {
+  AssignSlotsDto,
   AvailableCaregiversQueryDto,
   BookingSlotLockDto,
   CreateScheduleDto,
@@ -12,6 +13,24 @@ import {
   ListMySchedulesQueryDto,
 } from './dto/schedules.dto';
 import { ScheduleEntity } from './entities/schedule.entity';
+
+// Legacy rows only store the full availability window.
+function noNearbyShift(owner: 's.caregiver_id' | ':caregiverId', excludeSelf = false) {
+  return `NOT EXISTS (
+    SELECT 1 FROM schedules busy WHERE ${excludeSelf ? 'busy.id <> s.id AND ' : ''}busy.caregiver_id = ${owner}
+      AND busy.status IN ('BOOKED','HELD')
+      AND COALESCE(busy.booked_start, busy.start_time) < :bufferEnd
+      AND COALESCE(busy.booked_end, busy.end_time) > :bufferStart
+  )`;
+}
+
+export function travelWindow(start: Date, end: Date) {
+  const buffer = 30 * 60_000;
+  return {
+    bufferStart: new Date(start.getTime() - buffer),
+    bufferEnd: new Date(end.getTime() + buffer),
+  };
+}
 
 const HOLD_TTL_SECONDS = 90;
 const EXTEND_TTL_SECONDS = 600;
@@ -187,31 +206,42 @@ export class SchedulesService implements OnModuleDestroy {
       );
     }
 
-    const overlapping = await this.scheduleRepo
-      .createQueryBuilder('s')
-      .where('s.caregiver_id = :caregiverId', { caregiverId })
-      .andWhere('s.start_time < :end', { end })
-      .andWhere('s.end_time > :start', { start })
-      .getOne();
-
-    if (overlapping) {
-      throw new AppException(
-        HttpStatus.CONFLICT,
-        'SCHEDULE_OVERLAP',
-        'Khung giờ khai báo bị trùng với ca làm việc đã tồn tại',
-      );
-    }
-
-    const schedule = this.scheduleRepo.create({
-      caregiverId,
-      workDate: dto.workDate,
-      startTime: start,
-      endTime: end,
-      status: ScheduleStatus.AVAILABLE,
-      bookingId: null,
+    const saved = await this.scheduleRepo.manager.transaction(async (m) => {
+      await m.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [caregiverId]);
+      const result: ScheduleEntity[] = [];
+      for (let i = 0; i < (dto.weeks ?? 1); i++) {
+        const offset = i * 7 * 86400000;
+        const from = new Date(+start + offset),
+          to = new Date(+end + offset);
+        if (from > maxFuture)
+          throw new AppException(400, 'SCHEDULE_TOO_FAR', 'Lịch tuần vượt giới hạn 60 ngày');
+        const exists = await m
+          .createQueryBuilder(ScheduleEntity, 's')
+          .where('s.caregiver_id=:caregiverId AND s.start_time<:to AND s.end_time>:from', {
+            caregiverId,
+            from,
+            to,
+          })
+          .getExists();
+        if (exists)
+          throw new AppException(409, 'SCHEDULE_OVERLAP', 'Có ca bị trùng. Chưa lưu lịch tuần');
+        result.push(
+          await m.save(
+            ScheduleEntity,
+            m.create(ScheduleEntity, {
+              caregiverId,
+              startTime: from,
+              endTime: to,
+              workDate: new Date(+from + 7 * 3600000).toISOString().slice(0, 10),
+              status: ScheduleStatus.AVAILABLE,
+              bookingId: null,
+            }),
+          ),
+        );
+      }
+      return result[0];
     });
-
-    const saved = await this.scheduleRepo.save(schedule);
+    await this.redis.set('carematch:schedule-changed', '1', 'EX', 1800).catch(() => undefined);
     return {
       id: saved.id,
       caregiverId: saved.caregiverId,
@@ -269,9 +299,14 @@ export class SchedulesService implements OnModuleDestroy {
 
     const candidates = await this.scheduleRepo
       .createQueryBuilder('s')
-      .where('s.status = :status', { status: ScheduleStatus.AVAILABLE })
+      .where('(s.status = :status OR (s.status = :reserved AND s.booking_id = :owner))', {
+        status: ScheduleStatus.AVAILABLE,
+        reserved: ScheduleStatus.HELD,
+        owner: query.bookingId ?? null,
+      })
       .andWhere('s.start_time <= :start', { start })
       .andWhere('s.end_time >= :end', { end })
+      .andWhere(noNearbyShift('s.caregiver_id', true), travelWindow(start, end))
       .orderBy('s.start_time', 'ASC')
       .getMany();
 
@@ -291,6 +326,138 @@ export class SchedulesService implements OnModuleDestroy {
     };
   }
 
+  async free(caregiverId: string) {
+    const rows = await this.scheduleRepo
+      .createQueryBuilder('s')
+      .where('s.caregiver_id=:caregiverId AND s.status=:status AND s.end_time>now()', {
+        caregiverId,
+        status: ScheduleStatus.AVAILABLE,
+      })
+      .orderBy('s.start_time', 'ASC')
+      .getMany();
+    const locks = await this.getActiveLocksMap(rows.map((r) => r.id));
+    return rows
+      .filter((r) => !locks.has(r.id))
+      .map(({ startTime, endTime }) => ({ startTime, endTime }));
+  }
+
+  private async assignGenerated(m: EntityManager, dto: AssignSlotsDto, caregiverId: string) {
+    const ids = dto.slots.map((slot) => slot.bookingId.toLowerCase());
+    if (dto.reserve || (dto.instant && ids.length !== 1) || new Set(ids).size !== ids.length)
+      throw new AppException(400, 'INVALID_SLOT', 'Danh sách ca không hợp lệ');
+
+    // Lock in a stable order even when two caregivers submit overlapping series.
+    await m.query(
+      `SELECT pg_advisory_xact_lock(hashtextextended(id,1))
+       FROM unnest($1::text[]) AS bookings(id) ORDER BY id`,
+      [ids],
+    );
+    const repo = m.getRepository(ScheduleEntity);
+    const existing = await repo.find({
+      where: { bookingId: In(ids) },
+      lock: { mode: 'pessimistic_write' },
+    });
+    const byBooking = new Map(existing.map((row) => [row.bookingId, row]));
+    const rows = dto.slots.map((slot, i) => {
+      const { start, end } = this.parseTimeRange(slot.startTime, slot.endTime);
+      const old = byBooking.get(ids[i]);
+      if (
+        slot.caregiverId.toLowerCase() !== caregiverId ||
+        (dto.move && !old) ||
+        (old &&
+          (!old.instant || old.status !== ScheduleStatus.BOOKED || old.caregiverId !== caregiverId))
+      )
+        throw new AppException(409, 'INVALID_SLOT', 'Ca không thuộc nhân viên này');
+      if (old && +old.startTime === +start && +old.endTime === +end) return old;
+      if ((old && !dto.move) || +start <= Date.now())
+        throw new AppException(409, 'INVALID_SLOT', 'Ca không còn phù hợp');
+      // The legacy instant marker identifies private rows deleted on cancellation.
+      return repo.create({
+        ...(old ? { id: old.id } : {}),
+        caregiverId,
+        bookingId: ids[i],
+        instant: true,
+        status: ScheduleStatus.BOOKED,
+        startTime: start,
+        endTime: end,
+        bookedStart: start,
+        bookedEnd: end,
+        workDate: new Date(+start + 7 * 3600000).toISOString().slice(0, 10),
+      });
+    });
+    if (rows.every((row) => row === byBooking.get(row.bookingId))) return rows.map((row) => row.id);
+
+    const ordered = [...rows].sort((a, b) => +a.startTime - +b.startTime);
+    const windows = ordered.map((row) => travelWindow(row.startTime, row.endTime));
+    if (
+      ordered.some((row, i) => i > 0 && row.startTime < windows[i - 1].bufferEnd) ||
+      (
+        await m.query(
+          `SELECT 1 FROM schedules s
+           JOIN unnest($2::timestamptz[], $3::timestamptz[]) AS w(lo,hi)
+             ON COALESCE(s.booked_start,s.start_time) < w.hi
+            AND COALESCE(s.booked_end,s.end_time) > w.lo
+           WHERE s.caregiver_id=$1 AND s.status IN ('BOOKED','HELD')
+             AND s.id <> ALL($4::uuid[]) LIMIT 1`,
+          [
+            caregiverId,
+            windows.map((w) => w.bufferStart),
+            windows.map((w) => w.bufferEnd),
+            existing.map((row) => row.id),
+          ],
+        )
+      ).length
+    )
+      throw new AppException(409, 'INVALID_SLOT', 'Trùng ca hoặc thiếu thời gian di chuyển');
+    return (await repo.save(rows)).map((row) => row.id);
+  }
+
+  async assign(dto: AssignSlotsDto) {
+    const caregiverId = dto.slots[0].caregiverId.toLowerCase();
+    if (dto.move && !dto.generated)
+      throw new AppException(400, 'INVALID_SLOT', 'Chỉ đổi lịch đã tạo cho đơn');
+    return this.scheduleRepo.manager.transaction(async (m) => {
+      await m.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [caregiverId]);
+      if (dto.generated || dto.instant) return this.assignGenerated(m, dto, caregiverId);
+      const assigned: string[] = [];
+      for (const slot of dto.slots) {
+        const { start, end } = this.parseTimeRange(slot.startTime, slot.endTime);
+        if (slot.caregiverId.toLowerCase() !== caregiverId || start <= new Date())
+          throw new AppException(409, 'INVALID_SLOT', 'Ca không còn phù hợp');
+        const repo = m.getRepository(ScheduleEntity);
+        const row = await repo
+          .createQueryBuilder('s')
+          .setLock('pessimistic_write')
+          .where('s.caregiver_id=:caregiverId AND s.start_time<=:start AND s.end_time>=:end', {
+            caregiverId,
+            start,
+            end,
+          })
+          .andWhere('(s.status=:free OR s.booking_id=:owner)', {
+            free: ScheduleStatus.AVAILABLE,
+            owner: slot.bookingId,
+          })
+          .andWhere(noNearbyShift('s.caregiver_id', true), travelWindow(start, end))
+          .getOne();
+        if (!row || (await this.redis.get(scheduleLockKey(row.id))))
+          throw new AppException(
+            409,
+            'SCHEDULE_NOT_AVAILABLE',
+            'Lịch không còn trống hoặc không đủ thời gian di chuyển',
+          );
+        if (row.status !== ScheduleStatus.BOOKED) {
+          row.bookingId = slot.bookingId;
+          row.status = dto.reserve ? ScheduleStatus.HELD : ScheduleStatus.BOOKED;
+          row.bookedStart = start;
+          row.bookedEnd = end;
+          await repo.save(row);
+        }
+        assigned.push(row.id);
+      }
+      return assigned;
+    });
+  }
+
   async holdSchedule(dto: HoldScheduleDto) {
     const { start, end } = this.parseTimeRange(dto.startTime, dto.endTime);
 
@@ -300,6 +467,7 @@ export class SchedulesService implements OnModuleDestroy {
       .andWhere('s.status = :status', { status: ScheduleStatus.AVAILABLE })
       .andWhere('s.start_time <= :start', { start })
       .andWhere('s.end_time >= :end', { end })
+      .andWhere(noNearbyShift('s.caregiver_id'), travelWindow(start, end))
       .orderBy('s.start_time', 'ASC')
       .getOne();
 
@@ -399,6 +567,26 @@ export class SchedulesService implements OnModuleDestroy {
 
   async releaseScheduleHold(dto: BookingSlotLockDto) {
     const lock = await this.readBookingLock(dto.bookingId);
+    if (lock && dto.caregiverId && lock.caregiverId !== dto.caregiverId) {
+      throw new AppException(409, 'SCHEDULE_HOLD_MISMATCH', 'Khóa lịch thuộc nhân viên khác');
+    }
+    // Expired invitations must never reopen a confirmed booking.
+    if (dto.cancelConfirmed) {
+      await this.scheduleRepo.delete({
+        instant: true,
+        bookingId: dto.bookingId,
+        ...(dto.caregiverId ? { caregiverId: dto.caregiverId } : {}),
+      });
+      await this.scheduleRepo.update(
+        {
+          instant: false,
+          bookingId: dto.bookingId,
+          status: In([ScheduleStatus.BOOKED, ScheduleStatus.HELD]),
+          ...(dto.caregiverId ? { caregiverId: dto.caregiverId } : {}),
+        },
+        { bookingId: null, status: ScheduleStatus.AVAILABLE, bookedStart: null, bookedEnd: null },
+      );
+    }
     if (!lock) {
       return {
         released: true,
@@ -462,19 +650,37 @@ export class SchedulesService implements OnModuleDestroy {
       );
     }
 
-    const result = await this.scheduleRepo
-      .createQueryBuilder()
-      .update(ScheduleEntity)
-      .set({
-        status: ScheduleStatus.BOOKED,
-        bookingId: dto.bookingId,
-      })
-      .where('id = :id', { id: lock.scheduleId })
-      .andWhere('status IN (:...allowed)', {
-        allowed: [ScheduleStatus.AVAILABLE, ScheduleStatus.HELD],
-      })
-      .returning('*')
-      .execute();
+    const result = await this.scheduleRepo.manager.transaction(async (manager) => {
+      // Serialize assignments across different availability rows for the same caregiver.
+      await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        lock.caregiverId,
+      ]);
+      if ((await this.redis.get(scheduleLockKey(lock.scheduleId))) !== dto.bookingId) {
+        throw new AppException(409, 'SCHEDULE_HOLD_EXPIRED', 'Khóa giữ ca đã hết hạn');
+      }
+      const start = new Date(lock.startTime);
+      const end = new Date(lock.endTime);
+      return manager
+        .getRepository(ScheduleEntity)
+        .createQueryBuilder()
+        .update(ScheduleEntity)
+        .set({
+          status: ScheduleStatus.BOOKED,
+          bookingId: dto.bookingId,
+          bookedStart: start,
+          bookedEnd: end,
+        })
+        .where('id = :id AND caregiver_id = :caregiverId', {
+          id: lock.scheduleId,
+          caregiverId: lock.caregiverId,
+        })
+        .andWhere('status IN (:...allowed)', {
+          allowed: [ScheduleStatus.AVAILABLE, ScheduleStatus.HELD],
+        })
+        .andWhere(noNearbyShift(':caregiverId'), travelWindow(start, end))
+        .returning('*')
+        .execute();
+    });
 
     if (!result.affected || result.affected === 0) {
       throw new AppException(

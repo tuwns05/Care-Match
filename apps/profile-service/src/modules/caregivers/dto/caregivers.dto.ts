@@ -6,6 +6,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsNumber,
+  Max,
   IsOptional,
   IsString,
   Min,
@@ -99,11 +100,15 @@ export class CreateCaregiverProfileDto {
   @ApiProperty({ example: 10.776889 })
   @Type(() => Number)
   @IsNumber()
+  @Min(-90)
+  @Max(90)
   baseLat: number;
 
   @ApiProperty({ example: 106.700806 })
   @Type(() => Number)
   @IsNumber()
+  @Min(-180)
+  @Max(180)
   baseLon: number;
 }
 

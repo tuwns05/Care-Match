@@ -12,6 +12,7 @@ export interface CreateServiceInput {
 }
 
 export interface CreatePromotionInput {
+  oncePerCustomer?: boolean;
   code: string;
   name: string;
   discountType: 'PERCENT' | 'FIXED';
@@ -34,12 +35,17 @@ export const catalogApi = {
 
   hideService: (id: string) => apiRequest<CareService>(`/services/${id}`, { method: 'DELETE' }),
 
+  listPromotions: (page = 1, limit = 50) =>
+    apiRequest<PaginatedResult<Promotion>>(`/promotions?page=${page}&limit=${limit}`),
+
   validatePromotion: (code: string) =>
     apiRequest<Promotion>(`/promotions/validate?code=${encodeURIComponent(code.trim())}`),
 
   createPromotion: (body: CreatePromotionInput) =>
     apiRequest<Promotion>('/promotions', { method: 'POST', body }),
 
-  updatePromotion: (id: string, body: Partial<CreatePromotionInput>) =>
+  updatePromotion: (id: string, body: Partial<CreatePromotionInput> & { isActive?: boolean }) =>
     apiRequest<Promotion>(`/promotions/${id}`, { method: 'PATCH', body }),
+
+  hidePromotion: (id: string) => apiRequest<Promotion>(`/promotions/${id}`, { method: 'DELETE' }),
 };
